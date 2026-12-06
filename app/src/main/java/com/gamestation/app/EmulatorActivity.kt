@@ -47,6 +47,8 @@ import com.swordfish.libretrodroid.ShaderConfig
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import java.io.File
 
 class EmulatorActivity : ComponentActivity() {
@@ -294,8 +296,65 @@ class EmulatorActivity : ComponentActivity() {
         else -> key
     }
 
+    private val pauseHolds = mutableMapOf<Pair<Int, Int>, Job>()
+    private val stickHolds = arrayOfNulls<Job>(2)
+    private val stickButtons = setOf(KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR)
+
+    private fun handlePauseHold(event: KeyEvent, button: Int): Boolean {
+        val input = event.deviceId to event.keyCode
+        if (event.action == KeyEvent.ACTION_UP) {
+            val hold = pauseHolds.remove(input) ?: return false
+            val tap = hold.isActive && !event.isCanceled && !menuOpen
+            hold.cancel()
+            if (tap) {
+                val port = portOf(event.device, true) ?: return true
+                retroView.sendKeyEvent(KeyEvent.ACTION_DOWN, button, port)
+                lifecycleScope.launch {
+                    delay(100)
+                    retroView.sendKeyEvent(KeyEvent.ACTION_UP, button, port)
+                }
+            }
+            return true
+        }
+        if (menuOpen || event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.repeatCount == 0 && input !in pauseHolds) {
+            portOf(event.device, true) ?: return true
+            pauseHolds[input] = lifecycleScope.launch {
+                delay(1_000)
+                if (!menuOpen) setMenu(true)
+            }
+        }
+        return true
+    }
+
+    private fun updateStickShortcut(port: Int) {
+        if (heldButtons[port].containsAll(stickButtons)) {
+            if (stickHolds[port] == null) {
+                stickHolds[port] = lifecycleScope.launch {
+                    delay(1_000)
+                    if (!menuOpen) setMenu(true)
+                }
+            }
+        } else {
+            stickHolds[port]?.cancel()
+            stickHolds[port] = null
+        }
+    }
+
+    private fun cancelPauseShortcuts() {
+        pauseHolds.values.forEach { it.cancel() }
+        pauseHolds.clear()
+        for (port in stickHolds.indices) {
+            stickHolds[port]?.cancel()
+            stickHolds[port] = null
+        }
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::retroView.isInitialized) return super.dispatchKeyEvent(event)
+        val gameplayButton = gameButton(event.keyCode)
+        if ((gameplayButton == KeyEvent.KEYCODE_BUTTON_START || gameplayButton == KeyEvent.KEYCODE_BUTTON_SELECT) &&
+            handlePauseHold(event, gameplayButton)) return true
         val uiEvent = if (menuOpen) navigationKey(event) else event
         val key = uiEvent.keyCode
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_MODE) {
@@ -324,7 +383,10 @@ class EmulatorActivity : ComponentActivity() {
             updateDpad(port)
         } else {
             val changed = if (pressed) heldButtons[port].add(button) else heldButtons[port].remove(button)
-            if (changed) retroView.sendKeyEvent(event.action, button, port)
+            if (changed) {
+                retroView.sendKeyEvent(event.action, button, port)
+                if (button in stickButtons) updateStickShortcut(port)
+            }
         }
         return true
     }
@@ -384,6 +446,7 @@ class EmulatorActivity : ComponentActivity() {
     private fun setMenu(open: Boolean) {
         menuOpen = open
         if (open) {
+            cancelPauseShortcuts()
             releaseTouchKeys()
             for (port in controllerPorts.indices) releasePort(port)
         }
@@ -415,6 +478,7 @@ class EmulatorActivity : ComponentActivity() {
     private fun exitGame() { persist(); finish() }
 
     override fun onPause() {
+        cancelPauseShortcuts()
         if (::retroView.isInitialized) {
             releaseTouchKeys()
             for (port in controllerPorts.indices) releasePort(port)

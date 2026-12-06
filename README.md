@@ -73,3 +73,7 @@ Em Adicionar jogos, selecione a plataforma antes de importar arquivos. Para PS1,
 Em Configurações → Baixar todo o catálogo, confirme para guardar os jogos e as capas disponíveis no dispositivo. O app preserva arquivos já baixados e retoma pelos que faltam. Capas indisponíveis continuam identificadas pelo título. A biblioteca é carregada do aparelho na inicialização.
 
 Configurações → Verificar atualizações do catálogo consulta `https://fabiomenezes.com/snes/catalogo.json`. Publique o índice nesse endereço. O arquivo `app/src/main/assets/catalogo.json` serve de base inicial. O campo `jogos` contém objetos com `titulo` e `caminho_rom` relativo à pasta `snes`. Os campos `capa`, `descricao`, `genero` e `nomes_arte` são opcionais. Para adicionar títulos, atualize esse índice no servidor. Baixar novos jogos fica disponível depois da consulta e é uma ação separada. Esta opção não atualiza o aplicativo.
+
+### Abrir o menu pelo joystick
+
+Durante a partida, segure Start (Options em vários controles) ou Select por um segundo. Também é possível segurar L3 e R3 juntos. No menu, escolha Sair para o catálogo para voltar à biblioteca. Voltar no controle remoto continua disponível.
