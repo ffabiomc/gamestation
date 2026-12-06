@@ -57,3 +57,9 @@ O LibretroDroid é GPL-3.0 (o app inteiro passa a seguir essa licença) e os cor
 Copie arquivos ISO ou CSO para a pasta de jogos do GameStation ou selecione uma pasta no dispositivo ou pendrive. Os jogos de PSP aparecem em Meus jogos e na fileira PSP. Eles ficam fora do catálogo online. Pelo gerenciador de arquivos, selecione a ROM e procure GameStation no menu Abrir com. A disponibilidade desse menu depende do gerenciador.
 
 A emulação usa o core PPSSPP e os arquivos de sistema distribuídos pelo Libretro. Use um gamepad para PSP. Arquivos acessados pelo seletor podem exigir espaço para uma cópia temporária. Os estados do PSP ficam em um diretório próprio.
+
+## PlayStation local
+
+Coloque os discos PS1 no formato CHD na pasta de jogos ou em uma pasta selecionada do dispositivo ou pendrive. Eles aparecem em Meus jogos e na fileira PlayStation. Quando o gerenciador de arquivos der essa opção, também é possível usar Abrir com → GameStation. Use um gamepad.
+
+O core PCSX ReARMed usa BIOS emulada por padrão. Em Configurações → BIOS do PlayStation, é possível importar uma imagem própria reconhecida dos modelos SCPH-101, SCPH-1001, SCPH-5500, SCPH-5501, SCPH-5502 ou SCPH-7001. A BIOS original é fornecida pelo usuário. Consulte [a documentação do PCSX ReARMed](https://docs.libretro.com/library/pcsx_rearmed/) para detalhes. O Memory Card virtual e os estados de PS1 ficam em diretórios próprios. Esta versão de teste prioriza CHD de um disco.

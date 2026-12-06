@@ -37,7 +37,10 @@ fun SettingsScreen(
     onChanged: () -> Unit = {},
     offlineStatus: String = "",
     offlineDownloading: Boolean = false,
-    onOfflineCatalog: (() -> Unit)? = null
+    onOfflineCatalog: (() -> Unit)? = null,
+    ps1Bios: String? = null,
+    onChoosePs1Bios: (() -> Unit)? = null,
+    onUseEmulatedBios: (() -> Unit)? = null
 ) {
     var filter by remember { mutableStateOf(Settings.filter) }
     var sharp by remember { mutableStateOf(Settings.sharpness) }
@@ -100,6 +103,13 @@ fun SettingsScreen(
             }
 
             if (!inGame) {
+                if (onChoosePs1Bios != null) {
+                    SettingRow("BIOS do PlayStation", ps1Bios ?: "Emulada • selecionar arquivo opcional",
+                        onClick = onChoosePs1Bios)
+                    if (ps1Bios != null && onUseEmulatedBios != null) {
+                        SettingRow("Usar BIOS emulada", "", onClick = onUseEmulatedBios)
+                    }
+                }
                 if (onOfflineCatalog != null) {
                     SettingRow(
                         if (offlineDownloading) "Cancelar download do catálogo" else "Baixar todo o catálogo",
@@ -120,7 +130,7 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 0.16", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 0.17", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }

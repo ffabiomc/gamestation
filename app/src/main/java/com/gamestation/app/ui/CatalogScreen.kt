@@ -134,7 +134,8 @@ fun CatalogScreen(
                 "Favoritos" to games.filter { it.romPath in favorites },
                 "Baixados" to games.filter { it.downloadUrl != null && isDownloaded(it) },
                 "Meus jogos" to games.filter { it.downloadUrl == null },
-                "PSP" to games.filter { it.console == GameConsole.PSP }
+                "PSP" to games.filter { it.console == GameConsole.PSP },
+                "PlayStation" to games.filter { it.console == GameConsole.PS1 }
             ) + genres.toList() + ("Todos os jogos" to games)
         }.filter { it.second.isNotEmpty() }
 
@@ -264,6 +265,7 @@ private fun artworkSources(game: Game): List<Any> {
         GameConsole.SNES -> "Nintendo_-_Super_Nintendo_Entertainment_System"
         GameConsole.MEGA_DRIVE -> "Sega_-_Mega_Drive_-_Genesis"
         GameConsole.PSP -> "Sony_-_PlayStation_Portable"
+        GameConsole.PS1 -> "Sony_-_PlayStation"
     }
     val base = "https://raw.githubusercontent.com/libretro-thumbnails/$repo/master"
     val names = game.artworkNames.ifEmpty { listOf(game.name) }

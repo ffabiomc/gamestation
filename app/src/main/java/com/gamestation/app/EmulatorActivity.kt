@@ -66,6 +66,12 @@ class EmulatorActivity : ComponentActivity() {
     private var perfectScale = 0
     private var isGenesis = false
     private var isPsp = false
+    private var isPs1 = false
+    private val consoleSuffix get() = when {
+        isPsp -> "-psp"
+        isPs1 -> "-ps1"
+        else -> ""
+    }
     private val held = mutableSetOf<Int>()
     private var boxW = 0
     private var boxH = 0
@@ -73,8 +79,8 @@ class EmulatorActivity : ComponentActivity() {
     private var bufH = 0
     private var fixedBuffer = false
 
-    private val statesDir by lazy { File(filesDir, if (isPsp) "estados-psp" else "estados").apply { mkdirs() } }
-    private val savesDir by lazy { File(filesDir, if (isPsp) "saves-psp" else "saves").apply { mkdirs() } }
+    private val statesDir by lazy { File(filesDir, "estados$consoleSuffix").apply { mkdirs() } }
+    private val savesDir by lazy { File(filesDir, "saves$consoleSuffix").apply { mkdirs() } }
     private val autoState get() = File(statesDir, "$gameName.auto")
     private val slotState get() = File(statesDir, "$gameName.slot1")
     private val sramFile get() = File(savesDir, "$gameName.srm")
@@ -88,6 +94,7 @@ class EmulatorActivity : ComponentActivity() {
         Settings.init(this)
         isGenesis = coreLib.contains("genesis")
         isPsp = coreLib.contains("ppsspp")
+        isPs1 = coreLib.contains("pcsx_rearmed")
         computeLayout()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -121,8 +128,8 @@ class EmulatorActivity : ComponentActivity() {
             setContent {
                 GameStationTheme {
                     @Suppress("UNUSED_VARIABLE") val version = settingsVersion
-                    if (!isPsp) ScanlineOverlay(Settings.scanlines, perfectScale)
-                    if (Settings.touchControls && !menuOpen && !isPsp) {
+                    if (!isPsp && !isPs1) ScanlineOverlay(Settings.scanlines, perfectScale)
+                    if (Settings.touchControls && !menuOpen && !isPsp && !isPs1) {
                         TouchControls(
                             isGenesis = isGenesis,
                             onKey = { code, pressed -> touchKey(code, pressed) },
@@ -197,7 +204,7 @@ class EmulatorActivity : ComponentActivity() {
         windowManager.defaultDisplay.getRealMetrics(dm)
         val screenW = maxOf(dm.widthPixels, dm.heightPixels)
         val screenH = minOf(dm.widthPixels, dm.heightPixels)
-        if (isPsp) {
+        if (isPsp || isPs1) {
             perfectScale = 0
             fixedBuffer = false
             boxW = screenW
@@ -235,7 +242,7 @@ class EmulatorActivity : ComponentActivity() {
 
     /** Layout estilo Nintendo: troca A↔B e X↔Y. */
     private fun remap(code: Int): Int {
-        if (isPsp || !Settings.nintendoLayout) return code
+        if (isPsp || isPs1 || !Settings.nintendoLayout) return code
         return when (code) {
             KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
             KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A

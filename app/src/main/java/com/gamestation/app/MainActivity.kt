@@ -20,6 +20,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.gamestation.app.data.GameConsole
 import com.gamestation.app.data.OnlineCatalog
 import com.gamestation.app.data.PspAssets
+import com.gamestation.app.data.Ps1Bios
 import android.provider.OpenableColumns
 import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
@@ -52,6 +53,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private lateinit var repo: GameRepository
     private lateinit var online: OnlineCatalog
+    private lateinit var ps1Bios: Ps1Bios
+    private var activePs1Bios by mutableStateOf<String?>(null)
     private val navigation = GamepadNavigation()
     private val preferences by lazy { getSharedPreferences("catalog-library", MODE_PRIVATE) }
     private var onlineGames by mutableStateOf<List<Game>>(emptyList())
@@ -91,6 +94,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val pickPs1Bios = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null || busy) return@registerForActivityResult
+        busy = true
+        lifecycleScope.launch {
+            try {
+                val name = withContext(Dispatchers.IO) { ps1Bios.importImage(uri) }
+                if (name != null) activePs1Bios = name
+                Toast.makeText(this@MainActivity,
+                    if (name == null) "BIOS de PS1 inválida ou fora dos modelos aceitos." else "BIOS instalada: $name",
+                    Toast.LENGTH_LONG).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Não foi possível importar a BIOS.", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty() || busy) return@registerForActivityResult
         busy = true
@@ -114,6 +137,8 @@ class MainActivity : ComponentActivity() {
         repo = GameRepository(this)
         folderSet = Settings.folderUri != null
         online = OnlineCatalog(this)
+        ps1Bios = Ps1Bios(this)
+        activePs1Bios = ps1Bios.activeName
         favorites = preferences.getStringSet("favorites", emptySet()).orEmpty().toSet()
         recent = preferences.getString("recent", "").orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
         setContent {
@@ -127,7 +152,15 @@ class MainActivity : ComponentActivity() {
                         onBack = { showSettings = false },
                         offlineStatus = bulkStatus.ifBlank { "Opcional • baixa os jogos do site para jogar sem internet" },
                         offlineDownloading = bulkRunning,
-                        onOfflineCatalog = { requestOfflineCatalog() }
+                        onOfflineCatalog = { requestOfflineCatalog() },
+                        ps1Bios = activePs1Bios,
+                        onChoosePs1Bios = ::openBiosPicker,
+                        onUseEmulatedBios = {
+                            if (!busy) {
+                                ps1Bios.useEmulated()
+                                activePs1Bios = null
+                            }
+                        }
                     )
                     else -> CatalogScreen(
                         games = games + onlineGames,
@@ -427,6 +460,15 @@ class MainActivity : ComponentActivity() {
         }
     }.getOrDefault(false)
 
+    private fun openBiosPicker() {
+        if (busy) return
+        try {
+            pickPs1Bios.launch(arrayOf("*/*"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Seletor de arquivos indisponível nesta TV.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun openFilePicker() {
         showImport = false
         try {
@@ -498,9 +540,13 @@ class MainActivity : ComponentActivity() {
         status = if (game.downloadUrl != null && !online.isDownloaded(game)) "Baixando jogo…" else "Preparando jogo…"
         lifecycleScope.launch {
             try {
-                val system = if (game.console == GameConsole.PSP) {
-                    withContext(Dispatchers.IO) { PspAssets.prepare(this@MainActivity) }.absolutePath
-                } else null
+                val system = withContext(Dispatchers.IO) {
+                    when (game.console) {
+                        GameConsole.PSP -> PspAssets.prepare(this@MainActivity).absolutePath
+                        GameConsole.PS1 -> ps1Bios.directory().absolutePath
+                        else -> null
+                    }
+                }
                 val path = withContext(Dispatchers.IO) {
                     when {
                         game.downloadUrl != null -> online.download(game) { percent ->

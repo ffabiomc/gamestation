@@ -31,6 +31,7 @@
                 <data android:mimeType="application/x-iso9660-image" />
                 <data android:mimeType="application/x-cd-image" />
                 <data android:mimeType="application/x-cso" />
+                <data android:mimeType="application/x-chd" />
                 <data android:mimeType="application/x-snes-rom" />
                 <data android:mimeType="application/x-sfc-rom" />
                 <data android:mimeType="application/x-genesis-rom" />
@@ -47,6 +48,8 @@
                 <data android:pathPattern=".*\\.ISO" />
                 <data android:pathPattern=".*\\.cso" />
                 <data android:pathPattern=".*\\.CSO" />
+                <data android:pathPattern=".*\\.chd" />
+                <data android:pathPattern=".*\\.CHD" />
                 <data android:pathPattern=".*\\.sfc" />
                 <data android:pathPattern=".*\\.SFC" />
                 <data android:pathPattern=".*\\.smc" />
@@ -68,6 +71,8 @@
                 <data android:pathPattern=".*\\.ISO" />
                 <data android:pathPattern=".*\\.cso" />
                 <data android:pathPattern=".*\\.CSO" />
+                <data android:pathPattern=".*\\.chd" />
+                <data android:pathPattern=".*\\.CHD" />
                 <data android:pathPattern=".*\\.sfc" />
                 <data android:pathPattern=".*\\.SFC" />
                 <data android:pathPattern=".*\\.smc" />
