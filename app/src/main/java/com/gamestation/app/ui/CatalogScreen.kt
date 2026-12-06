@@ -1,6 +1,7 @@
 package com.gamestation.app.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +23,13 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +112,18 @@ fun CatalogScreen(
             if (status.isNotBlank()) {
                 Text(status, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
             }
-            HeaderButton("Busca", Modifier.focusRequester(menuFocus)) { searching = !searching; if (!searching) query = "" }
+            HeaderAction(
+                Modifier.focusRequester(menuFocus).semantics { contentDescription = "Buscar" },
+                onClick = { searching = !searching; if (!searching) query = "" }
+            ) {
+                Canvas(Modifier.size(18.dp)) {
+                    val center = Offset(size.width * 0.42f, size.height * 0.42f)
+                    val stroke = 1.7.dp.toPx()
+                    drawCircle(Color.White, size.minDimension * 0.30f, center, style = Stroke(stroke))
+                    drawLine(Color.White, Offset(size.width * 0.64f, size.height * 0.64f),
+                        Offset(size.width * 0.91f, size.height * 0.91f), stroke, StrokeCap.Round)
+                }
+            }
             Spacer(Modifier.width(8.dp))
             HeaderButton("Adicionar jogos", onClick = onAdd)
             Spacer(Modifier.width(8.dp))
@@ -266,6 +284,13 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
 
 @Composable
 private fun HeaderButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    HeaderAction(modifier, onClick) {
+        Text(label, color = Color.White, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun HeaderAction(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     var isFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(4.dp)
     Box(
@@ -273,10 +298,10 @@ private fun HeaderButton(label: String, modifier: Modifier = Modifier, onClick: 
             .clip(shape)
             .border(if (isFocused) 2.dp else 1.dp, if (isFocused) Color.White else Color(0xFF444444), shape)
             .onFocusChanged { isFocused = it.isFocused }
-            .clickable { SoundFx.select(); onClick() }
+            .clickable(role = Role.Button) { SoundFx.select(); onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Text(label, color = Color.White, fontSize = 12.sp)
+        content()
     }
 }
 

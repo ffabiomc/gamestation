@@ -229,4 +229,3 @@ private fun controlActions(console: GameConsole): List<Pair<String, Int>> {
         "L2" to KeyEvent.KEYCODE_BUTTON_L2, "R2" to KeyEvent.KEYCODE_BUTTON_R2
     ) else emptyList()
 }
-

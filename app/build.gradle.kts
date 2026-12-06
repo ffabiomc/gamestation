@@ -11,8 +11,8 @@ android {
         applicationId = "com.gamestation.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.0.3"
+        versionCode = 18
+        versionName = "1.0.4"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
