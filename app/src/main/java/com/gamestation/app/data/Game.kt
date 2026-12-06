@@ -20,5 +20,6 @@ data class Game(
     val description: String,
     val downloadUrl: String? = null,
     val artworkNames: List<String> = emptyList(),
-    val genre: String? = null
+    val genre: String? = null,
+    val cachedCoverPath: String? = null
 )

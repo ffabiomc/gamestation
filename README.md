@@ -67,3 +67,9 @@ O core PCSX ReARMed usa BIOS emulada por padrão. Em Configurações → BIOS do
 Na versão 0.18, discos de PS1 em CUE + BIN também podem ser abertos. Mantenha o CUE e todas as faixas BIN referenciadas no mesmo diretório. Pelo seletor do Android, conceda acesso à pasta inteira em Adicionar jogos → Pasta ou importe o CUE junto das faixas. Selecione o CUE para iniciar. Imagens BIN avulsas com cabeçalho de CD recebem orientação para abrir pelo CUE ou CHD.
 
 Em Adicionar jogos, selecione a plataforma antes de importar arquivos. Para PS1, selecione o CHD ou o CUE junto com todos os BIN. Um único BIN bruto com setores de CD de 2352 bytes pode ser importado como disco de faixa única. Quando houver mais faixas, use o CUE original. A opção Selecionar pasta continua disponível para coleções com vários consoles.
+
+## Catálogo de SNES offline
+
+Em Configurações → Baixar todo o catálogo, confirme para guardar os jogos e as capas disponíveis no dispositivo. O app preserva arquivos já baixados e retoma pelos que faltam. Capas indisponíveis continuam identificadas pelo título. A biblioteca é carregada do aparelho na inicialização.
+
+Configurações → Verificar atualizações do catálogo consulta `https://fabiomenezes.com/snes/catalogo.json`. Publique o índice nesse endereço. O arquivo `app/src/main/assets/catalogo.json` serve de base inicial. O campo `jogos` contém objetos com `titulo` e `caminho_rom` relativo à pasta `snes`. Os campos `capa`, `descricao`, `genero` e `nomes_arte` são opcionais. Para adicionar títulos, atualize esse índice no servidor. Baixar novos jogos fica disponível depois da consulta e é uma ação separada. Esta opção não atualiza o aplicativo.

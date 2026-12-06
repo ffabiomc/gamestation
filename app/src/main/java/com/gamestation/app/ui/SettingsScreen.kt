@@ -38,6 +38,10 @@ fun SettingsScreen(
     offlineStatus: String = "",
     offlineDownloading: Boolean = false,
     onOfflineCatalog: (() -> Unit)? = null,
+    catalogUpdateStatus: String = "",
+    onCheckCatalog: (() -> Unit)? = null,
+    newGameCount: Int = 0,
+    onDownloadNew: (() -> Unit)? = null,
     ps1Bios: String? = null,
     onChoosePs1Bios: (() -> Unit)? = null,
     onUseEmulatedBios: (() -> Unit)? = null
@@ -117,6 +121,12 @@ fun SettingsScreen(
                         onClick = onOfflineCatalog
                     )
                 }
+                if (onCheckCatalog != null) {
+                    SettingRow("Verificar atualizações do catálogo", catalogUpdateStatus, onClick = onCheckCatalog)
+                }
+                if (newGameCount > 0 && onDownloadNew != null) {
+                    SettingRow("Baixar novos jogos", "$newGameCount títulos do site", onClick = onDownloadNew)
+                }
                 SettingRow(
                     "Pasta dos jogos",
                     if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)"
@@ -130,7 +140,7 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 0.20", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 1.0.0", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }

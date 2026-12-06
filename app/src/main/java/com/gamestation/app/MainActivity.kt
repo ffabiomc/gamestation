@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
     private var showImport by mutableStateOf(false)
     private var importPlatform by mutableStateOf<GameConsole?>(null)
     private var importMessage by mutableStateOf<String?>(null)
-    private var confirmOffline by mutableStateOf(false)
+    private var offlineSelection by mutableStateOf<List<Game>?>(null)
+    private var downloadingNewOnly by mutableStateOf(false)
+    private var newCatalogPaths by mutableStateOf<Set<String>>(emptySet())
+    private var catalogUpdateStatus by mutableStateOf("Consultar o site de jogos")
     private var bulkRunning by mutableStateOf(false)
     private var bulkStatus by mutableStateOf("")
     private var bulkDownload: Job? = null
@@ -166,6 +169,7 @@ class MainActivity : ComponentActivity() {
         repo = GameRepository(this)
         folderSet = Settings.folderUri != null
         online = OnlineCatalog(this)
+        newCatalogPaths = preferences.getStringSet("new-catalog-paths", emptySet()).orEmpty().toSet()
         ps1Bios = Ps1Bios(this)
         activePs1Bios = ps1Bios.activeName
         favorites = preferences.getStringSet("favorites", emptySet()).orEmpty().toSet()
@@ -182,6 +186,10 @@ class MainActivity : ComponentActivity() {
                         offlineStatus = bulkStatus.ifBlank { "Opcional • baixa os jogos do site para jogar sem internet" },
                         offlineDownloading = bulkRunning,
                         onOfflineCatalog = { requestOfflineCatalog() },
+                        catalogUpdateStatus = catalogUpdateStatus,
+                        onCheckCatalog = ::refreshCatalog,
+                        newGameCount = onlineGames.count { it.romPath in newCatalogPaths && it.romPath !in downloadedPaths },
+                        onDownloadNew = { requestOfflineCatalog(newOnly = true) },
                         ps1Bios = activePs1Bios,
                         onChoosePs1Bios = ::openBiosPicker,
                         onUseEmulatedBios = {
@@ -265,12 +273,12 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                if (confirmOffline) {
+                offlineSelection?.let { selection ->
                     val focus = remember { FocusRequester() }
                     AlertDialog(
-                        onDismissRequest = { confirmOffline = false },
-                        title = { Text("Baixar todo o catálogo?") },
-                        text = { Text("O GameStation vai baixar os jogos do site que faltam neste aparelho. " +
+                        onDismissRequest = { offlineSelection = null },
+                        title = { Text(if (downloadingNewOnly) "Baixar novos jogos?" else "Baixar todo o catálogo?") },
+                        text = { Text("O GameStation vai verificar ${selection.size} títulos e guardar os jogos e as capas que faltam. " +
                             "Isso usa internet e armazenamento. Você pode cancelar e continuar depois.") },
                         confirmButton = {
                             TextButton(onClick = ::startOfflineCatalog, modifier = Modifier.gamepadConfirm(::startOfflineCatalog)) {
@@ -279,8 +287,8 @@ class MainActivity : ComponentActivity() {
                         },
                         dismissButton = {
                             TextButton(
-                                onClick = { confirmOffline = false },
-                                modifier = Modifier.focusRequester(focus).gamepadConfirm { confirmOffline = false }
+                                onClick = { offlineSelection = null },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { offlineSelection = null }
                             ) { Text("Cancelar") }
                             LaunchedEffect(Unit) { focus.requestFocus() }
                         }
@@ -346,7 +354,9 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        refreshCatalog()
+        lifecycleScope.launch {
+            showCatalog(withContext(Dispatchers.IO) { online.load() })
+        }
         if (savedInstanceState == null) openExternalRom(intent)
     }
 
@@ -404,16 +414,47 @@ class MainActivity : ComponentActivity() {
     private var catalogRefresh: Job? = null
 
     private fun refreshCatalog() {
-        if (catalogRefresh?.isActive == true) return
+        if (busy || catalogRefresh?.isActive == true || onlineGames.isEmpty()) return
+        catalogUpdateStatus = "Consultando o site…"
+        val previous = onlineGames.associateBy { it.romPath }
         catalogRefresh = lifecycleScope.launch {
-            showCatalog(withContext(Dispatchers.IO) { online.load() })
             try {
-                showCatalog(withContext(Dispatchers.IO) { online.refresh() })
+                val update = withContext(Dispatchers.IO) { online.refresh() }
+                newCatalogPaths = newCatalogPaths + update.newPaths
+                preferences.edit().putStringSet("new-catalog-paths", newCatalogPaths).apply()
+                showCatalog(update.games)
+                catalogUpdateStatus = when {
+                    update.newPaths.isEmpty() && update.changed == 0 -> "Catálogo atualizado • sem novidades"
+                    else -> "${update.newPaths.size} jogos novos • ${update.changed} fichas atualizadas"
+                }
+                val updatedArtwork = update.games.filter { game ->
+                    val old = previous[game.romPath]
+                    old != null && game.romPath in downloadedPaths &&
+                        (old.coverPath != game.coverPath || old.artworkNames != game.artworkNames)
+                }
+                for (game in updatedArtwork) {
+                    val saved = withContext(Dispatchers.IO) {
+                        try {
+                            online.storeArtwork(game) { ensureActive() }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            game
+                        }
+                    }
+                    if (saved.cachedCoverPath != game.cachedCoverPath) updateArtwork(saved)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // The last available catalog remains usable offline.
+                catalogUpdateStatus = "Site indisponível • catálogo do aparelho mantido"
             }
+        }
+    }
+
+    private fun updateArtwork(game: Game) {
+        onlineGames = onlineGames.map {
+            if (it.romPath == game.romPath) it.copy(cachedCoverPath = game.cachedCoverPath) else it
         }
     }
 
@@ -442,45 +483,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestOfflineCatalog() {
-        if (bulkRunning) {
+    private fun requestOfflineCatalog(newOnly: Boolean = false) {
+        if (bulkRunning && !newOnly) {
             bulkDownload?.cancel()
             bulkStatus = "Cancelando…"
             return
         }
-        if (busy) return
+        if (busy || catalogRefresh?.isActive == true) return
         if (onlineGames.isEmpty()) {
             bulkStatus = "O catálogo ainda está carregando"
             return
         }
-        confirmOffline = true
+        downloadingNewOnly = newOnly
+        offlineSelection = if (newOnly) onlineGames.filter {
+            it.romPath in newCatalogPaths && it.romPath !in downloadedPaths
+        }.takeIf { it.isNotEmpty() } else onlineGames
     }
 
     private fun startOfflineCatalog() {
-        confirmOffline = false
-        if (busy || bulkRunning) return
-        val catalog = onlineGames
+        val catalog = offlineSelection ?: return
+        offlineSelection = null
+        if (busy || bulkRunning || catalogRefresh?.isActive == true) return
         var completed = 0
         var failed = 0
+        var missingArt = 0
         busy = true
         bulkRunning = true
         bulkStatus = "Verificando jogos já baixados…"
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         bulkDownload = lifecycleScope.launch {
             try {
-                val pending = withContext(Dispatchers.IO) { catalog.filterNot(online::isDownloaded) }
-                completed = catalog.size - pending.size
+                val existing = withContext(Dispatchers.IO) { catalog.filter(online::isDownloaded).map { it.romPath }.toSet() }
+                completed = existing.size
                 var consecutiveNetworkFailures = 0
-                for (game in pending) {
+                for ((index, game) in catalog.withIndex()) {
                     ensureActive()
-                    bulkStatus = "$completed/${catalog.size} disponíveis • ${game.title}"
+                    bulkStatus = "${index + 1}/${catalog.size} • ${game.title}"
                     try {
-                        withContext(Dispatchers.IO) {
-                            online.download(game, checkActive = { ensureActive() }) {}
+                        if (game.romPath !in existing) {
+                            withContext(Dispatchers.IO) {
+                                online.download(game, checkActive = { ensureActive() }) {}
+                            }
+                            completed++
+                            markDownloaded(game)
                         }
-                        completed++
                         consecutiveNetworkFailures = 0
-                        downloadedPaths = downloadedPaths + game.romPath
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -491,13 +538,27 @@ class MainActivity : ComponentActivity() {
                             else -> 0
                         }
                         if (consecutiveNetworkFailures >= 3) {
-                            bulkStatus = "$completed/${catalog.size} disponíveis • Conexão interrompida. Toque para continuar."
+                            bulkStatus = "$completed/${catalog.size} offline • Conexão interrompida."
                             return@launch
                         }
+                        continue
                     }
+
+                    val artwork = try {
+                        withContext(Dispatchers.IO) { online.storeArtwork(game) { ensureActive() } }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        game
+                    }
+                    if (artwork.cachedCoverPath == null) missingArt++
+                    else if (artwork.cachedCoverPath != game.cachedCoverPath) updateArtwork(artwork)
                 }
-                bulkStatus = if (failed == 0) "$completed/${catalog.size} jogos disponíveis offline"
-                    else "$completed/${catalog.size} jogos disponíveis • $failed falharam. Toque para tentar novamente."
+                bulkStatus = buildString {
+                    append("$completed/${catalog.size} jogos offline")
+                    if (failed > 0) append(" • $failed jogos pendentes")
+                    if (missingArt > 0) append(" • $missingArt sem capa salva")
+                }
             } catch (_: CancellationException) {
                 bulkStatus = "Download cancelado • $completed jogos disponíveis offline"
             } finally {
@@ -505,6 +566,14 @@ class MainActivity : ComponentActivity() {
                 busy = false
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
+        }
+    }
+
+    private fun markDownloaded(game: Game) {
+        downloadedPaths = downloadedPaths + game.romPath
+        if (game.romPath in newCatalogPaths) {
+            newCatalogPaths = newCatalogPaths - game.romPath
+            preferences.edit().putStringSet("new-catalog-paths", newCatalogPaths).apply()
         }
     }
 
@@ -620,7 +689,7 @@ class MainActivity : ComponentActivity() {
                         else -> game.romPath
                     }
                 } ?: error("Arquivo indisponível")
-                if (game.downloadUrl != null) downloadedPaths = downloadedPaths + game.romPath
+                if (game.downloadUrl != null) markDownloaded(game)
                 recent = (listOf(game.romPath) + recent.filterNot { it == game.romPath }).take(24)
                 preferences.edit().putString("recent", recent.joinToString("\n")).apply()
                 pendingGame = null

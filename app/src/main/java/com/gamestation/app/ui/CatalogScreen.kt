@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImagePainter
@@ -36,7 +35,7 @@ import coil.request.ImageRequest
 import com.gamestation.app.audio.SoundFx
 import com.gamestation.app.data.Game
 import com.gamestation.app.data.GameConsole
-import java.io.File
+import com.gamestation.app.data.artworkSources
 
 @Composable
 fun CatalogScreen(
@@ -219,7 +218,7 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
     val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "scale")
     val shape = RoundedCornerShape(6.dp)
 
-    val artwork = remember(game.coverPath, game.artworkNames, game.name) { artworkSources(game) }
+    val artwork = remember(game.coverPath, game.cachedCoverPath, game.artworkNames, game.name, game.console) { artworkSources(game) }
     var artworkIndex by remember(artwork) { mutableIntStateOf(0) }
     val source = artwork.getOrNull(artworkIndex)
     val context = LocalContext.current
@@ -258,25 +257,6 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
             Text(game.title, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
         }
     }
-}
-
-private fun artworkSources(game: Game): List<Any> {
-    val repo = when (game.console) {
-        GameConsole.SNES -> "Nintendo_-_Super_Nintendo_Entertainment_System"
-        GameConsole.MEGA_DRIVE -> "Sega_-_Mega_Drive_-_Genesis"
-        GameConsole.PSP -> "Sony_-_PlayStation_Portable"
-        GameConsole.PS1 -> "Sony_-_PlayStation"
-    }
-    val base = "https://raw.githubusercontent.com/libretro-thumbnails/$repo/master"
-    val names = game.artworkNames.ifEmpty { listOf(game.name) }
-    val files = names.map { name ->
-        Uri.encode(name.map { if (it in "&*/:`<>?\\|") '_' else it }.joinToString("")) + ".png"
-    }
-    return buildList {
-        game.coverPath?.let { add(if (it.startsWith("https://")) it else File(it)) }
-        files.forEach { add("$base/Named_Boxarts/$it") }
-        files.forEach { add("$base/Named_Titles/$it") }
-    }.distinct()
 }
 
 @Composable
