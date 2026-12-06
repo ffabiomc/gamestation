@@ -51,3 +51,9 @@ O LibretroDroid é GPL-3.0 (o app inteiro passa a seguir essa licença) e os cor
 ## Capas e descrições
 - Capas: libretro-thumbnails (funciona quando o arquivo segue o padrão No-Intro, ex.: `Super Mario World (USA).sfc`) ou imagem da Wikipédia.
 - Descrições: texto da Wikipédia (pt, depois en), licença CC BY-SA. Jogos obscuros podem não ser encontrados: aí é só colocar a capa/descrição à mão.
+
+## PSP local e Abrir com
+
+Copie arquivos ISO ou CSO para a pasta de jogos do GameStation ou selecione uma pasta no dispositivo ou pendrive. Os jogos de PSP aparecem em Meus jogos e na fileira PSP. Eles ficam fora do catálogo online. Pelo gerenciador de arquivos, selecione a ROM e procure GameStation no menu Abrir com. A disponibilidade desse menu depende do gerenciador.
+
+A emulação usa o core PPSSPP e os arquivos de sistema distribuídos pelo Libretro. Use um gamepad para PSP. Arquivos acessados pelo seletor podem exigir espaço para uma cópia temporária. Os estados do PSP ficam em um diretório próprio.

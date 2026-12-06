@@ -54,6 +54,7 @@ class EmulatorActivity : ComponentActivity() {
     companion object {
         const val EXTRA_ROM = "rom"
         const val EXTRA_CORE = "core"
+        const val EXTRA_SYSTEM = "system"
     }
 
     private lateinit var retroView: GLRetroView
@@ -64,6 +65,7 @@ class EmulatorActivity : ComponentActivity() {
     private var settingsVersion by mutableStateOf(0)
     private var perfectScale = 0
     private var isGenesis = false
+    private var isPsp = false
     private val held = mutableSetOf<Int>()
     private var boxW = 0
     private var boxH = 0
@@ -71,8 +73,8 @@ class EmulatorActivity : ComponentActivity() {
     private var bufH = 0
     private var fixedBuffer = false
 
-    private val statesDir by lazy { File(filesDir, "estados").apply { mkdirs() } }
-    private val savesDir by lazy { File(filesDir, "saves").apply { mkdirs() } }
+    private val statesDir by lazy { File(filesDir, if (isPsp) "estados-psp" else "estados").apply { mkdirs() } }
+    private val savesDir by lazy { File(filesDir, if (isPsp) "saves-psp" else "saves").apply { mkdirs() } }
     private val autoState get() = File(statesDir, "$gameName.auto")
     private val slotState get() = File(statesDir, "$gameName.slot1")
     private val sramFile get() = File(savesDir, "$gameName.srm")
@@ -85,6 +87,7 @@ class EmulatorActivity : ComponentActivity() {
         gameName = File(romPath).nameWithoutExtension
         Settings.init(this)
         isGenesis = coreLib.contains("genesis")
+        isPsp = coreLib.contains("ppsspp")
         computeLayout()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -101,7 +104,7 @@ class EmulatorActivity : ComponentActivity() {
         val data = GLRetroViewData(this).apply {
             coreFilePath = coreLib
             gameFilePath = romPath
-            systemDirectory = filesDir.absolutePath
+            systemDirectory = intent.getStringExtra(EXTRA_SYSTEM) ?: filesDir.absolutePath
             savesDirectory = savesDir.absolutePath
             saveRAMState = sramFile.takeIf { it.exists() }?.readBytes()
             shader = pickShader()
@@ -118,8 +121,8 @@ class EmulatorActivity : ComponentActivity() {
             setContent {
                 GameStationTheme {
                     @Suppress("UNUSED_VARIABLE") val version = settingsVersion
-                    ScanlineOverlay(Settings.scanlines, perfectScale)
-                    if (Settings.touchControls && !menuOpen) {
+                    if (!isPsp) ScanlineOverlay(Settings.scanlines, perfectScale)
+                    if (Settings.touchControls && !menuOpen && !isPsp) {
                         TouchControls(
                             isGenesis = isGenesis,
                             onKey = { code, pressed -> touchKey(code, pressed) },
@@ -171,6 +174,7 @@ class EmulatorActivity : ComponentActivity() {
 
     /** Filtro escolhido tem prioridade; senão, a nitidez (suave/nítido/pixel perfeito). */
     private fun pickShader(): ShaderConfig = when {
+        isPsp -> ShaderConfig.Default
         Settings.filter == 1 -> ShaderConfig.CRT
         Settings.filter == 2 -> ShaderConfig.LCD
         Settings.sharpness >= 1 -> sharpShader() ?: ShaderConfig.Default
@@ -193,6 +197,13 @@ class EmulatorActivity : ComponentActivity() {
         windowManager.defaultDisplay.getRealMetrics(dm)
         val screenW = maxOf(dm.widthPixels, dm.heightPixels)
         val screenH = minOf(dm.widthPixels, dm.heightPixels)
+        if (isPsp) {
+            perfectScale = 0
+            fixedBuffer = false
+            boxW = screenW
+            boxH = screenH
+            return
+        }
         val gameAspect = 4f / 3f
 
         fun fit(ratio: Float) {
@@ -224,7 +235,7 @@ class EmulatorActivity : ComponentActivity() {
 
     /** Layout estilo Nintendo: troca A↔B e X↔Y. */
     private fun remap(code: Int): Int {
-        if (!Settings.nintendoLayout) return code
+        if (isPsp || !Settings.nintendoLayout) return code
         return when (code) {
             KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
             KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A

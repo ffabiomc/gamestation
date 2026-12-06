@@ -19,6 +19,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.documentfile.provider.DocumentFile
 import com.gamestation.app.data.GameConsole
 import com.gamestation.app.data.OnlineCatalog
+import com.gamestation.app.data.PspAssets
+import android.provider.OpenableColumns
 import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
 import kotlinx.coroutines.CancellationException
@@ -241,6 +243,45 @@ class MainActivity : ComponentActivity() {
             }
         }
         refreshCatalog()
+        if (savedInstanceState == null) openExternalRom(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openExternalRom(intent)
+    }
+
+    private fun openExternalRom(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        val uri = intent.data ?: return
+        if (uri.scheme != "content" && uri.scheme != "file") return
+        if (busy) {
+            Toast.makeText(this, "Aguarde a operação atual antes de abrir outro jogo.", Toast.LENGTH_LONG).show()
+            return
+        }
+        lifecycleScope.launch {
+            val game = withContext(Dispatchers.IO) {
+                val displayName = if (uri.scheme == "content") {
+                    runCatching {
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
+                        }
+                    }.getOrNull()
+                } else null
+                val filename = displayName ?: uri.lastPathSegment?.substringAfterLast('/') ?: return@withContext null
+                val ext = filename.substringAfterLast('.', "").lowercase()
+                val console = GameConsole.values().firstOrNull { ext in it.extensions } ?: return@withContext null
+                val name = filename.substringBeforeLast('.')
+                if (name.isBlank()) return@withContext null
+                Game(name, console, uri.toString(), name, ext, true, null, "")
+            }
+            if (game == null) {
+                Toast.makeText(this@MainActivity, "Formato não reconhecido pelo GameStation.", Toast.LENGTH_LONG).show()
+                return@launch
+            }
+            play(game)
+        }
     }
 
     override fun onResume() {
@@ -457,6 +498,9 @@ class MainActivity : ComponentActivity() {
         status = if (game.downloadUrl != null && !online.isDownloaded(game)) "Baixando jogo…" else "Preparando jogo…"
         lifecycleScope.launch {
             try {
+                val system = if (game.console == GameConsole.PSP) {
+                    withContext(Dispatchers.IO) { PspAssets.prepare(this@MainActivity) }.absolutePath
+                } else null
                 val path = withContext(Dispatchers.IO) {
                     when {
                         game.downloadUrl != null -> online.download(game) { percent ->
@@ -474,12 +518,15 @@ class MainActivity : ComponentActivity() {
                     Intent(this@MainActivity, EmulatorActivity::class.java)
                         .putExtra(EmulatorActivity.EXTRA_ROM, path)
                         .putExtra(EmulatorActivity.EXTRA_CORE, core)
+                        .putExtra(EmulatorActivity.EXTRA_SYSTEM, system)
                 )
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 downloadError = if (game.downloadUrl != null) "Falha ao baixar. Confira a conexão e tente novamente."
+                    else if (e is InsufficientRomSpace) "Espaço insuficiente para abrir este jogo. Libere armazenamento ou copie para a pasta do app."
                     else "Não foi possível abrir o arquivo do jogo."
+                if (pendingGame == null) Toast.makeText(this@MainActivity, downloadError, Toast.LENGTH_LONG).show()
             } finally {
                 busy = false
                 status = ""
@@ -487,15 +534,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Jogos de uma pasta escolhida são copiados para o cache do app antes de abrir. */
-    private fun materialize(game: Game): String? = runCatching {
-        val dir = File(cacheDir, "roms").apply { mkdirs() }
-        val out = File(dir, "${game.name}.${game.ext}")
-        contentResolver.openInputStream(Uri.parse(game.romPath))!!.use { input ->
-            out.outputStream().use { input.copyTo(it) }
+    private class InsufficientRomSpace : java.io.IOException()
+
+    /** A ROM do seletor é disponibilizada ao núcleo como arquivo normal. */
+    private fun materialize(game: Game): String {
+        val uri = Uri.parse(game.romPath)
+        if (uri.scheme == "file") {
+            val path = uri.path?.let(::File)
+            if (path?.isFile == true && path.canRead()) return path.absolutePath
         }
-        out.absolutePath
-    }.getOrNull()
+        val dir = File(cacheDir, "roms").apply { mkdirs() }
+        dir.listFiles().orEmpty().filter { it.isFile }.forEach { it.delete() }
+        val size = runCatching {
+            contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+        }.getOrNull()
+        if (size != null && size > dir.usableSpace) throw InsufficientRomSpace()
+        val name = game.name.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
+            .joinToString("").take(100).ifBlank { "Jogo" }
+        val out = File(dir, "$name.${game.ext}")
+        val input = contentResolver.openInputStream(uri) ?: error("Arquivo indisponível")
+        try {
+            val bytes = input.use { source -> out.outputStream().use { source.copyTo(it) } }
+            check(bytes > 0 && (size == null || size < 0 || bytes == size))
+            return out.absolutePath
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
+    }
+
 }
 
 

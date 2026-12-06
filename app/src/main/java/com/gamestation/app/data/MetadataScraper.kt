@@ -48,6 +48,7 @@ object MetadataScraper {
         val system = when (game.console) {
             GameConsole.SNES -> "Nintendo - Super Nintendo Entertainment System"
             GameConsole.MEGA_DRIVE -> "Sega - Mega Drive - Genesis"
+            GameConsole.PSP -> "Sony - PlayStation Portable"
         }
         val name = game.name
             .replace('_', ' ')

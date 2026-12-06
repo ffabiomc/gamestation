@@ -8,3 +8,5 @@ captures/
 .cxx/
 *.apk
 app/src/main/jniLibs/
+
+app/src/main/assets/PPSSPP/

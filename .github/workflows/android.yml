@@ -24,7 +24,7 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Baixar os cores de emulação (SNES e Mega Drive)
+      - name: Baixar os cores de emulação (SNES, Mega Drive e PSP)
         run: bash scripts/baixar_cores.sh
 
       - name: Compilar o APK de teste
