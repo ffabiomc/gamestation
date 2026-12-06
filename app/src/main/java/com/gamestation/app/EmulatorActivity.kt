@@ -171,12 +171,53 @@ class EmulatorActivity : ComponentActivity() {
 
     // ---------- Entrada (teclado, controle remoto, gamepads USB/Bluetooth) ----------
 
-    private fun portOf(deviceId: Int): Int {
-        val pads = InputDevice.getDeviceIds().filter { id ->
-            val sources = InputDevice.getDevice(id)?.sources ?: 0
-            sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+    // Assign ports by actual input instead of the system's list of connected or virtual devices.
+    private val controllerPorts = IntArray(2) { -1 }
+    private val heldButtons = Array(2) { mutableSetOf<Int>() }
+    private val dpadKeys = Array(2) { mutableSetOf<Int>() }
+    private val dpadAxes = Array(2) { FloatArray(2) }
+
+    private fun portOf(device: InputDevice?, active: Boolean): Int? {
+        if (device == null || !(device.supportsSource(InputDevice.SOURCE_GAMEPAD) ||
+                device.supportsSource(InputDevice.SOURCE_JOYSTICK) || device.controllerNumber > 0)) return 0
+        val assigned = controllerPorts.indexOf(device.id)
+        if (assigned >= 0) return assigned
+        if (!active) return null
+        val free = controllerPorts.indexOfFirst { it < 0 || InputDevice.getDevice(it) == null }
+        if (free < 0) return null
+        releasePort(free)
+        controllerPorts[free] = device.id
+        return free
+    }
+
+    private fun updateDpad(port: Int) {
+        val keys = dpadKeys[port]
+        val keyX = when {
+            KeyEvent.KEYCODE_DPAD_LEFT in keys -> -1f
+            KeyEvent.KEYCODE_DPAD_RIGHT in keys -> 1f
+            else -> 0f
         }
-        return pads.indexOf(deviceId).coerceAtLeast(0)
+        val keyY = when {
+            KeyEvent.KEYCODE_DPAD_UP in keys -> -1f
+            KeyEvent.KEYCODE_DPAD_DOWN in keys -> 1f
+            else -> 0f
+        }
+        retroView.sendMotionEvent(
+            GLRetroView.MOTION_SOURCE_DPAD,
+            if (keyX != 0f) keyX else dpadAxes[port][0],
+            if (keyY != 0f) keyY else dpadAxes[port][1],
+            port
+        )
+    }
+
+    private fun releasePort(port: Int) {
+        heldButtons[port].forEach { retroView.sendKeyEvent(KeyEvent.ACTION_UP, it, port) }
+        heldButtons[port].clear()
+        dpadKeys[port].clear()
+        dpadAxes[port].fill(0f)
+        updateDpad(port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_LEFT, 0f, 0f, port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, 0f, 0f, port)
     }
 
     /** Filtro escolhido tem prioridade; senão, a nitidez (suave/nítido/pixel perfeito). */
@@ -240,19 +281,21 @@ class EmulatorActivity : ComponentActivity() {
     private fun gameLayoutParams(): FrameLayout.LayoutParams =
         FrameLayout.LayoutParams(boxW, boxH, Gravity.CENTER)
 
-    /** Layout estilo Nintendo: troca A↔B e X↔Y. */
-    private fun remap(code: Int): Int {
-        if (isPsp || isPs1 || !Settings.nintendoLayout) return code
-        return when (code) {
+    private fun gameButton(key: Int): Int = when {
+        key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER -> KeyEvent.KEYCODE_BUTTON_START
+        (isPsp || isPs1 || !Settings.nintendoLayout) -> when (key) {
+            // GLRetroView.sendKeyEvent expects the RetroPad layout.
             KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
             KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
             KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_BUTTON_Y
             KeyEvent.KEYCODE_BUTTON_Y -> KeyEvent.KEYCODE_BUTTON_X
-            else -> code
+            else -> key
         }
+        else -> key
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::retroView.isInitialized) return super.dispatchKeyEvent(event)
         val uiEvent = if (menuOpen) navigationKey(event) else event
         val key = uiEvent.keyCode
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_MODE) {
@@ -261,27 +304,54 @@ class EmulatorActivity : ComponentActivity() {
             }
             return true
         }
-        if (menuOpen) {
-            return super.dispatchKeyEvent(uiEvent)
+        if (menuOpen) return super.dispatchKeyEvent(uiEvent)
+        val directions = when (key) {
+            KeyEvent.KEYCODE_DPAD_UP_LEFT -> listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT)
+            KeyEvent.KEYCODE_DPAD_UP_RIGHT -> listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyEvent.KEYCODE_DPAD_DOWN_LEFT -> listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)
+            KeyEvent.KEYCODE_DPAD_DOWN_RIGHT -> listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> listOf(key)
+            else -> emptyList()
         }
-        retroView.sendKeyEvent(event.action, remap(key), portOf(event.deviceId))
+        val button = gameButton(key)
+        if (directions.isEmpty() && !KeyEvent.isGamepadButton(button)) return super.dispatchKeyEvent(event)
+        val pressed = event.action == KeyEvent.ACTION_DOWN
+        if (!pressed && event.action != KeyEvent.ACTION_UP) return true
+        val port = portOf(event.device, pressed) ?: return true
+        if (directions.isNotEmpty()) {
+            if (pressed) dpadKeys[port].addAll(directions) else dpadKeys[port].removeAll(directions.toSet())
+            updateDpad(port)
+        } else {
+            val changed = if (pressed) heldButtons[port].add(button) else heldButtons[port].remove(button)
+            if (changed) retroView.sendKeyEvent(event.action, button, port)
+        }
         return true
     }
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (menuOpen) return navigation.move(event, ::dispatchKeyEvent) || super.onGenericMotionEvent(event)
-        if (event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) {
-            return super.onGenericMotionEvent(event)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!::retroView.isInitialized || !event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+            return super.dispatchGenericMotionEvent(event)
         }
-        val port = portOf(event.deviceId)
-        retroView.sendMotionEvent(
-            GLRetroView.MOTION_SOURCE_DPAD,
-            event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y), port
-        )
-        retroView.sendMotionEvent(
-            GLRetroView.MOTION_SOURCE_ANALOG_LEFT,
-            event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), port
-        )
+        if (menuOpen) return navigation.move(event, ::dispatchKeyEvent)
+        val leftX = event.getAxisValue(MotionEvent.AXIS_X)
+        val leftY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val rightX = event.getAxisValue(MotionEvent.AXIS_Z)
+        val rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val active = listOf(leftX, leftY, hatX, hatY).any { kotlin.math.abs(it) >= 0.5f }
+        val port = portOf(event.device, active) ?: return true
+        val classic = !isPsp && !isPs1
+        fun direction(hat: Float, stick: Float): Float {
+            val value = if (hat != 0f) hat else if (classic) stick else 0f
+            return if (kotlin.math.abs(value) >= 0.5f) kotlin.math.sign(value) else 0f
+        }
+        dpadAxes[port][0] = direction(hatX, leftX)
+        dpadAxes[port][1] = direction(hatY, leftY)
+        updateDpad(port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_LEFT, leftX, leftY, port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, rightX, rightY, port)
         return true
     }
 
@@ -313,7 +383,10 @@ class EmulatorActivity : ComponentActivity() {
 
     private fun setMenu(open: Boolean) {
         menuOpen = open
-        if (open) releaseTouchKeys()
+        if (open) {
+            releaseTouchKeys()
+            for (port in controllerPorts.indices) releasePort(port)
+        }
         retroView.frameSpeed = if (open) 0 else 1
         retroView.audioEnabled = !open
     }
@@ -342,7 +415,10 @@ class EmulatorActivity : ComponentActivity() {
     private fun exitGame() { persist(); finish() }
 
     override fun onPause() {
-        releaseTouchKeys()
+        if (::retroView.isInitialized) {
+            releaseTouchKeys()
+            for (port in controllerPorts.indices) releasePort(port)
+        }
         persist()
         super.onPause()
     }
