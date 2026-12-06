@@ -1,0 +1,51 @@
+# GameStation
+
+Console retrô para Android TV, com catálogo preto estilo Netflix.
+
+## Como rodar
+1. Abra a pasta no Android Studio (Ladybug ou mais novo) e aguarde o Gradle sincronizar.
+2. Rode no emulador de Android TV ou numa TV com depuração USB/Wi-Fi.
+3. Copie seus jogos para `Android/data/com.gamestation.app/files/games/`.
+   - Capas: `games/capas/Nome_do_jogo.png`
+   - Descrições: `games/info/Nome_do_jogo.txt`
+
+## Compilar no seu computador
+Antes do primeiro build, rode `bash scripts/baixar_cores.sh` para baixar os cores de emulação.
+(No GitHub Actions isso é feito automaticamente.)
+
+## Imagem em telas atuais
+- Padrão: o jogo ocupa a tela toda (proporção "Tela cheia") com pixels suavizados (nitidez "Suave"). Os dois podem ser trocados em Configurações.
+- Nítido: ampliação com pixels mais definidos.
+- Pixel perfeito: múltiplo inteiro do tamanho original (256x224 no SNES, 320x224 no Mega Drive), centralizado, com barras pretas nas sobras. Ignora a proporção escolhida.
+- Scanlines: linhas escuras desenhadas pelo app, uma por linha original do jogo, em 3 intensidades.
+
+## Pasta dos jogos
+Por padrão: `Android/data/com.gamestation.app/files/games/`. Em Configurações > Pasta dos jogos dá para escolher outra pasta (pendrive, Downloads...). Subpastas não são lidas, e capas/descrições continuam salvas na pasta do app.
+
+## Já pronto
+- Tela de catálogo com destaque no topo e fileiras por console
+- Leitura da pasta de jogos, capas e descrições
+- Navegação por controle remoto/gamepad (setas e botão A)
+- Emulação de SNES (Snes9x) e Mega Drive (Genesis Plus GX) via LibretroDroid
+- Controles USB/Bluetooth, até 2 jogadores
+- Busca automática de capa e descrição (botão "Atualizar capas" no topo para repetir)
+- Tela de abertura com logo animado e som de boot; sons ao navegar e confirmar
+- Configurações: filtro de imagem (CRT/LCD), nitidez (suave, nítido, pixel perfeito), proporção (tela cheia, original, 4:3, 16:9), scanlines ajustáveis, sons, layout dos botões (estilo Nintendo) e escolha da pasta dos jogos
+- Menu de pausa (botão Voltar, Menu ou Home do controle): continuar, salvar, carregar, sair
+- Salvamento automático ao sair e salvamento da bateria (SRAM)
+
+## Próximos passos
+1. Mapeamento livre de botões (hoje há só a troca estilo Nintendo)
+2. Ícone e banner definitivos para a tela inicial da TV
+3. Mais filtros de imagem e tela cheia com proporção ajustável
+
+## Compilar pelo GitHub
+A cada push, o GitHub Actions compila o app. Para baixar o APK:
+Actions > última execução > Artifacts > GameStation-debug-apk.
+
+## Licenças
+O LibretroDroid é GPL-3.0 (o app inteiro passa a seguir essa licença) e os cores Snes9x e Genesis Plus GX têm licença não comercial. Uso pessoal, sem venda.
+
+## Capas e descrições
+- Capas: libretro-thumbnails (funciona quando o arquivo segue o padrão No-Intro, ex.: `Super Mario World (USA).sfc`) ou imagem da Wikipédia.
+- Descrições: texto da Wikipédia (pt, depois en), licença CC BY-SA. Jogos obscuros podem não ser encontrados: aí é só colocar a capa/descrição à mão.
