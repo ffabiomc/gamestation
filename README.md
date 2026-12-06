@@ -79,3 +79,15 @@ Configurações → Verificar atualizações do catálogo consulta `https://fabi
 Durante a partida, segure Start (Options em vários controles) ou Select por um segundo. Também é possível segurar L3 e R3 juntos. No menu, escolha Sair para o catálogo para voltar à biblioteca. Voltar no controle remoto continua disponível.
 
 Em Configurações → Controles, pressione os botões para ver o nome do controle e os comandos recebidos. Use Atribuir Jogador 1 ou 2 para reservar a posição de cada controle, ou Atribuição automática para voltar à ordem de uso. Escolha o console antes de mapear botões ou definir o atalho de pausa. Os perfis são salvos por controle e console. A zona morta também pode ser ajustada nesse menu.
+
+## Backup, espaço e desempenho
+
+Configurações → Exportar partidas salva os estados e os arquivos de save dos consoles em um ZIP. Restaurar partidas importa esse ZIP; os arquivos com o mesmo nome são substituídos após confirmação. Gerenciar downloads mostra o espaço de cada jogo baixado e abre seus detalhes para remover a cópia local. Os saves ficam em diretórios separados.
+
+Em Desempenho · PSP e PS1, o perfil TV mais lenta reduz a carga de vídeo no próximo início de um jogo. No PSP, usa resolução nativa e pula quadros quando necessário. No PS1, habilita renderização em outra thread e pede frameskip automático. Compare imagem e áudio no dispositivo.
+
+## Assinatura de distribuição
+
+O GitHub Actions gera um APK de distribuição quando estão cadastrados no repositório os secrets `GAMESTATION_KEYSTORE_BASE64`, `GAMESTATION_STORE_PASSWORD`, `GAMESTATION_KEY_ALIAS` e `GAMESTATION_KEY_PASSWORD`. O primeiro recebe o keystore em base64. Mantenha a mesma chave nos lançamentos futuros e guarde uma cópia segura fora do repositório. O APK assinado aparece no artefato GameStation-release-apk. O APK de teste tem identidade de assinatura própria.
+
+Para resgatar partidas da versão de teste anterior que ainda está instalada, conecte um computador com ADB e use `python3 scripts/exportar_saves_adb.py`. O script usa run-as no APK antigo e cria um ZIP compatível com Restaurar partidas. Faça a exportação antes de substituir a instalação.

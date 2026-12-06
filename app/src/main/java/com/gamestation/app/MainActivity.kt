@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -46,6 +47,8 @@ import com.gamestation.app.data.GameRepository
 import com.gamestation.app.data.GameImporter
 import com.gamestation.app.data.MetadataScraper
 import com.gamestation.app.data.Settings
+import com.gamestation.app.data.SaveBackup
+import com.gamestation.app.ui.StorageScreen
 import com.gamestation.app.ui.CatalogScreen
 import com.gamestation.app.ui.GameStationTheme
 import com.gamestation.app.ui.SettingsScreen
@@ -89,11 +92,50 @@ class MainActivity : ComponentActivity() {
     private var searching = false
     private var showSplash by mutableStateOf(true)
     private var controllerSetup by mutableStateOf<ControllerSetupState?>(null)
+    private var storageOpen by mutableStateOf(false)
+    private var storageSizes by mutableStateOf<Map<String, Long>>(emptyMap())
+    private var confirmRestore by mutableStateOf(false)
     private var showSettings by mutableStateOf(false)
     private var folderSet by mutableStateOf(false)
 
     private val emulator = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         focusReturn++
+    }
+
+    private val exportSaves = registerForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) saveTransfer(uri, restore = false)
+    }
+
+    private val restoreSaves = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) saveTransfer(uri, restore = true)
+    }
+
+    private fun saveTransfer(uri: Uri, restore: Boolean) {
+        if (busy) return
+        busy = true
+        lifecycleScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) {
+                    val backup = SaveBackup(filesDir, cacheDir)
+                    if (restore) {
+                        val input = requireNotNull(contentResolver.openInputStream(uri))
+                        backup.restore(input)
+                    } else {
+                        val output = requireNotNull(contentResolver.openOutputStream(uri, "wt"))
+                        backup.export(output)
+                    }
+                }
+                Toast.makeText(this@MainActivity,
+                    if (restore) "$count arquivos restaurados" else "$count arquivos exportados",
+                    Toast.LENGTH_LONG).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(this@MainActivity, "Não foi possível concluir o backup das partidas.", Toast.LENGTH_LONG).show()
+            } finally {
+                busy = false
+            }
+        }
     }
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -183,17 +225,27 @@ class MainActivity : ComponentActivity() {
         recent = preferences.getString("recent", "").orEmpty().lineSequence().filter { it.isNotBlank() }.toList()
         setContent {
             GameStationTheme {
+                val screens = rememberSaveableStateHolder()
                 when {
                     showSplash -> SplashScreen { showSplash = false }
                     controllerSetup != null -> controllerSetup?.let { setup ->
                         ControllerSettings(setup) { controllerSetup = null }
                     }
+                    storageOpen -> StorageScreen(
+                        entries = onlineGames.filter { it.romPath in downloadedPaths },
+                        sizes = storageSizes,
+                        onSelect = { if (!busy) { downloadError = ""; pendingGame = it } },
+                        onBack = { storageOpen = false }
+                    )
                     showSettings -> SettingsScreen(
                         folderSet = folderSet,
                         onPickFolder = { openFolderPicker() },
                         onClearFolder = { clearFolder() },
-                        onBack = { showSettings = false },
+                        onBack = { focusReturn++; showSettings = false },
                         onControls = { controllerSetup = ControllerSetupState(ControllerProfiles(this)) },
+                        onManageStorage = ::openStorage,
+                        onExportSaves = { if (!busy) openBackupPicker(restore = false) },
+                        onRestoreSaves = { if (!busy) confirmRestore = true },
                         offlineStatus = bulkStatus.ifBlank { "Opcional • baixa os jogos do site para jogar sem internet" },
                         offlineDownloading = bulkRunning,
                         onOfflineCatalog = { requestOfflineCatalog() },
@@ -210,7 +262,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     )
-                    else -> CatalogScreen(
+                    else -> screens.SaveableStateProvider("catalog") { CatalogScreen(
                         games = games + onlineGames,
                         loading = catalogLoading,
                         status = status,
@@ -222,6 +274,23 @@ class MainActivity : ComponentActivity() {
                         onFavorite = { toggleFavorite(it) },
                         onSettings = { showSettings = true },
                         onPlay = { if (!busy) { downloadError = ""; pendingGame = it } }
+                    ) }
+                }
+                if (confirmRestore) {
+                    AlertDialog(
+                        onDismissRequest = { confirmRestore = false },
+                        title = { Text("Restaurar partidas?") },
+                        text = { Text("O backup pode substituir saves com o mesmo nome. Os demais serão mantidos.") },
+                        confirmButton = {
+                            val restore = { confirmRestore = false; openBackupPicker(restore = true) }
+                            TextButton(onClick = restore, modifier = Modifier.gamepadConfirm(restore)) { Text("Selecionar backup") }
+                        },
+                        dismissButton = {
+                            val focus = remember { FocusRequester() }
+                            TextButton(onClick = { confirmRestore = false },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { confirmRestore = false }) { Text("Cancelar") }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
+                        }
                     )
                 }
                 pendingGame?.let { game ->
@@ -483,6 +552,25 @@ class MainActivity : ComponentActivity() {
         }
         downloadedPaths = downloadedPaths + available
         onlineGames = catalog
+    }
+
+    private fun openStorage() {
+        storageOpen = true
+        val catalog = onlineGames.filter { it.romPath in downloadedPaths }
+        lifecycleScope.launch {
+            storageSizes = withContext(Dispatchers.IO) {
+                catalog.associate { it.romPath to online.downloadSize(it) }
+            }
+        }
+    }
+
+    private fun openBackupPicker(restore: Boolean) {
+        try {
+            if (restore) restoreSaves.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            else exportSaves.launch("GameStation-partidas.zip")
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Seletor de arquivos indisponível nesta TV.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun removeDownload(game: Game) {

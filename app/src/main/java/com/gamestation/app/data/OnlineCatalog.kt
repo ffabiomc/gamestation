@@ -116,6 +116,7 @@ class OnlineCatalog(private val context: Context) {
         return withStoredArtwork(game)
     }
 
+    fun downloadSize(game: Game): Long = fileFor(game).length()
     fun isDownloaded(game: Game): Boolean = fileFor(game).isFile
 
     fun removeDownload(game: Game): Boolean {

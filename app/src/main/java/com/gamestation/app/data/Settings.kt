@@ -46,6 +46,10 @@ object Settings {
         get() = prefs.getBoolean("touch_controls", false)
         set(v) = prefs.edit().putBoolean("touch_controls", v).apply()
 
+    var lowPowerVideo: Boolean
+        get() = prefs.getBoolean("low_power_video", false)
+        set(value) = prefs.edit().putBoolean("low_power_video", value).apply()
+
     /** Pasta de jogos escolhida pelo usuário (endereço do seletor de pastas do Android). */
     var folderUri: String?
         get() = prefs.getString("folder_uri", null)

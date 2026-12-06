@@ -156,6 +156,11 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
         }
     }
 
+    fun selectedDeviceLabel(): String? = device?.let { active ->
+        val player = profiles.player(active)?.let { " · P${it + 1}" }.orEmpty()
+        active.name + player
+    }
+
     fun playerLabel(port: Int): String = profiles.assigned(port)?.name ?: "Automático ou desconectado"
 }
 
@@ -169,7 +174,7 @@ fun ControllerSettings(state: ControllerSetupState, onBack: () -> Unit) {
     LaunchedEffect(Unit) { first.requestFocus() }
     Column(Modifier.fillMaxSize().background(GsBlack).safeDrawingPadding().padding(28.dp)) {
         Text("Controles", color = Color.White, fontSize = 24.sp)
-        Text(state.device?.name ?: "Pressione um botão do joystick para identificá-lo.", color = GsGrayText)
+        Text(state.selectedDeviceLabel() ?: "Pressione um botão do joystick para identificá-lo.", color = GsGrayText)
         Text(state.lastInput.ifBlank { "Aguardando comando" }, color = Color.White)
         Text(state.axes, color = GsGrayText)
         val feedback = state.prompt.ifBlank { state.message }

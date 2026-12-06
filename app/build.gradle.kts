@@ -11,8 +11,8 @@ android {
         applicationId = "com.gamestation.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.0.4"
+        versionCode = 19
+        versionName = "1.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -25,6 +25,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")

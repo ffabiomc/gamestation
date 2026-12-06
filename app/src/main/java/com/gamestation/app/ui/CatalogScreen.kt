@@ -15,6 +15,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.Image
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import android.content.Context
+import coil.imageLoader
+import kotlinx.coroutines.flow.collectLatest
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -66,12 +72,12 @@ fun CatalogScreen(
         return
     }
 
-    var focusedPath by remember { mutableStateOf<String?>(null) }
-    var restoredFocus by remember { mutableIntStateOf(focusReturn) }
-    var focusedRow by remember { mutableStateOf<String?>(null) }
-    var selectedGenre by remember { mutableStateOf<String?>(null) }
+    var focusedPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var restoredFocus by remember { mutableIntStateOf(-1) }
+    var focusedRow by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val menuFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -85,7 +91,7 @@ fun CatalogScreen(
             searchFocus.requestFocus()
             keyboard?.show()
         } else {
-            menuFocus.requestFocus()
+            if (focusedPath == null) menuFocus.requestFocus()
         }
     }
     BackHandler(searching || selectedGenre != null) {
@@ -161,7 +167,25 @@ fun CatalogScreen(
             ) + genres.toList() + ("Todos os jogos" to games)
         }.filter { it.second.isNotEmpty() }
 
-        val rowState = key(selectedGenre, searching) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        val views = rememberSaveableStateHolder()
+        views.SaveableStateProvider(if (searching) "search" else category?.let { "genre:$it" } ?: "home") {
+        val rowState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val context = LocalContext.current
+        val imageHeight = artworkHeight()
+        LaunchedEffect(rowState, sections, imageHeight) {
+            snapshotFlow { rowState.layoutInfo.visibleItemsInfo.lastOrNull()?.key }.collectLatest { last ->
+                val index = sections.indexOfFirst { it.first == last }
+                val next = sections.getOrNull(index + 1)?.second.orEmpty()
+                val requests = next.take(2).mapNotNull { game ->
+                    artworkSources(game).firstOrNull()?.let { context.imageLoader.enqueue(coverRequest(context, it, imageHeight)) }
+                }
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    requests.forEach { it.dispose() }
+                }
+            }
+        }
         LazyColumn(Modifier.weight(1f), state = rowState, contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!searching && selectedGenre == null) {
                 item(key = "destaque") {
@@ -208,6 +232,7 @@ fun CatalogScreen(
                 }
             }
         }
+        }
     }
 }
 
@@ -216,24 +241,36 @@ private fun Hero(
     game: Game?, modifier: Modifier, onPlay: (Game) -> Unit, onFavorite: (Game) -> Unit,
     favorite: Boolean, isDownloaded: (Game) -> Boolean
 ) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 48.dp), verticalArrangement = Arrangement.Center) {
-        Text(game?.title.orEmpty(), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(6.dp))
-        Text(game?.console?.label.orEmpty(), color = GsGrayText, fontSize = 14.sp)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            game?.description?.ifBlank { "Sem descrição ainda." }.orEmpty(),
-            color = GsGrayText, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 560.dp)
-        )
-        if (game != null) {
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HeaderButton(if (game.downloadUrl != null && !isDownloaded(game)) "Baixar e jogar" else "Jogar") { onPlay(game) }
-                HeaderButton(if (favorite) "Desfavoritar" else "Favoritar") { onFavorite(game) }
+    if (game == null) return
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(game.title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(game.console.label, game.genre).joinToString(" · "), color = GsGrayText, fontSize = 14.sp)
+            if (game.description.isNotBlank()) {
+                Text(game.description, color = GsGrayText, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val action = when {
+                game.downloadUrl != null && !isDownloaded(game) -> "Baixar"
+                else -> "Jogar"
+            }
+            HeaderButton(action) { onPlay(game) }
+            HeaderButton(if (favorite) "Desfavoritar" else "Favoritar") { onFavorite(game) }
         }
     }
 }
+
+@Composable
+private fun artworkHeight(): Int = with(LocalDensity.current) { 124.dp.roundToPx() }.coerceIn(124, 384)
+
+private fun coverRequest(context: Context, source: Any?, height: Int): ImageRequest =
+    ImageRequest.Builder(context).data(source).size(height * 2, height).crossfade(false).build()
 
 @Composable
 private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
@@ -245,11 +282,10 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
     var artworkIndex by remember(artwork) { mutableIntStateOf(0) }
     val source = artwork.getOrNull(artworkIndex)
     val context = LocalContext.current
+    val imageHeight = artworkHeight()
     val painter = key(source) {
         rememberAsyncImagePainter(
-            remember(context, source) {
-                ImageRequest.Builder(context).data(source).size(512).crossfade(false).build()
-            }
+            remember(context, source, imageHeight) { coverRequest(context, source, imageHeight) }
         )
     }
     val imageState = painter.state
@@ -268,7 +304,7 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
             .width(124.dp * (ratio ?: placeholderRatio))
             .scale(scale)
             .clip(shape)
-            .border(if (isFocused) 3.dp else 0.dp, Color.White, shape)
+            .border(if (isFocused) 3.dp else 0.dp, if (isFocused) Color(0xFFFFE081) else Color.White, shape)
             .background(Color(0xFF1F1F1F))
             .onFocusChanged { isFocused = it.isFocused; if (it.isFocused) { SoundFx.tick(); onFocus() } }
             .clickable { SoundFx.select(); onClick() },

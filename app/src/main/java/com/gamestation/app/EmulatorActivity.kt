@@ -46,6 +46,7 @@ import com.gamestation.app.ui.GsRed
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
 import com.swordfish.libretrodroid.ShaderConfig
+import com.swordfish.libretrodroid.Variable
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -123,7 +124,19 @@ class EmulatorActivity : ComponentActivity() {
             savesDirectory = savesDir.absolutePath
             saveRAMState = sramFile.takeIf { it.exists() }?.readBytes()
             shader = pickShader()
-            preferLowLatencyAudio = true
+            variables = when {
+                Settings.lowPowerVideo && isPsp -> arrayOf(
+                    Variable("ppsspp_internal_resolution", "480x272"),
+                    Variable("ppsspp_frameskip", "1"),
+                    Variable("ppsspp_auto_frameskip", "enabled")
+                )
+                Settings.lowPowerVideo && isPs1 -> arrayOf(
+                    Variable("pcsx_rearmed_frameskip_type", "Auto"),
+                    Variable("pcsx_rearmed_gpu_thread_rendering", "enabled")
+                )
+                else -> emptyArray()
+            }
+            preferLowLatencyAudio = !(Settings.lowPowerVideo && (isPsp || isPs1))
         }
         retroView = GLRetroView(this, data)
         lifecycle.addObserver(retroView)

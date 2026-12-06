@@ -28,10 +28,46 @@ jobs:
         run: bash scripts/baixar_cores.sh
 
       - name: Compilar o APK de teste
-        run: gradle assembleDebug --stacktrace
+        run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Guardar o APK
         uses: actions/upload-artifact@v4
         with:
           name: GameStation-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Assinar APK de distribuição
+        id: release
+        if: github.event_name != 'pull_request'
+        env:
+          SIGNING_STORE_B64: ${{ secrets.GAMESTATION_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASS: ${{ secrets.GAMESTATION_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.GAMESTATION_KEY_ALIAS }}
+          SIGNING_KEY_PASS: ${{ secrets.GAMESTATION_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$SIGNING_STORE_B64" ]]; then
+            echo "Certificado de distribuição ainda não configurado."
+            exit 0
+          fi
+          : "${SIGNING_STORE_PASS:?}" "${SIGNING_KEY_ALIAS:?}" "${SIGNING_KEY_PASS:?}"
+          gradle assembleRelease --stacktrace
+          umask 077
+          signing_temp="$(mktemp -d)"
+          trap 'rm -rf "$signing_temp"' EXIT
+          printf '%s' "$SIGNING_STORE_B64" | base64 --decode > "$signing_temp/release.p12"
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p app/build/distribution
+          "$build_tools/zipalign" -f -P 16 4 app/build/outputs/apk/release/app-release-unsigned.apk "$signing_temp/aligned.apk"
+          "$build_tools/apksigner" sign --ks "$signing_temp/release.p12" \
+            --ks-key-alias "$SIGNING_KEY_ALIAS" --ks-pass env:SIGNING_STORE_PASS \
+            --key-pass env:SIGNING_KEY_PASS --out app/build/distribution/GameStation.apk "$signing_temp/aligned.apk"
+          "$build_tools/apksigner" verify app/build/distribution/GameStation.apk
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Guardar APK de distribuição
+        if: steps.release.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameStation-release-apk
+          path: app/build/distribution/GameStation.apk

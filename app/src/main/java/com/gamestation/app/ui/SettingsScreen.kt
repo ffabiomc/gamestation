@@ -39,6 +39,9 @@ fun SettingsScreen(
     offlineDownloading: Boolean = false,
     onOfflineCatalog: (() -> Unit)? = null,
     onControls: (() -> Unit)? = null,
+    onManageStorage: (() -> Unit)? = null,
+    onExportSaves: (() -> Unit)? = null,
+    onRestoreSaves: (() -> Unit)? = null,
     catalogUpdateStatus: String = "",
     onCheckCatalog: (() -> Unit)? = null,
     newGameCount: Int = 0,
@@ -53,6 +56,7 @@ fun SettingsScreen(
     var lines by remember { mutableStateOf(Settings.scanlines) }
     var sound by remember { mutableStateOf(Settings.soundOn) }
     var nintendo by remember { mutableStateOf(Settings.nintendoLayout) }
+    var lowPower by remember { mutableStateOf(Settings.lowPowerVideo) }
     var touch by remember { mutableStateOf(Settings.touchControls) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
@@ -108,9 +112,16 @@ fun SettingsScreen(
             }
 
             if (!inGame) {
+                SettingRow("Desempenho · PSP e PS1", if (lowPower) "TV mais lenta" else "Padrão") {
+                    lowPower = !lowPower
+                    Settings.lowPowerVideo = lowPower
+                }
                 if (onControls != null) {
                     SettingRow("Controles", "Testar, atribuir jogadores e mapear", onClick = onControls)
                 }
+                if (onManageStorage != null) SettingRow("Gerenciar downloads", "Ver espaço por jogo", onClick = onManageStorage)
+                if (onExportSaves != null) SettingRow("Exportar partidas", "Criar arquivo ZIP", onClick = onExportSaves)
+                if (onRestoreSaves != null) SettingRow("Restaurar partidas", "Abrir um backup ZIP", onClick = onRestoreSaves)
                 if (onChoosePs1Bios != null) {
                     SettingRow("BIOS do PlayStation", ps1Bios ?: "Emulada • selecionar arquivo opcional",
                         onClick = onChoosePs1Bios)
@@ -144,7 +155,7 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 1.0.4", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 1.1.0", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }
