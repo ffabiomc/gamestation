@@ -45,6 +45,7 @@ fun CatalogScreen(
     status: String,
     favorites: Set<String>,
     recent: List<String>,
+    focusReturn: Int,
     isDownloaded: (Game) -> Boolean,
     onAdd: () -> Unit,
     onFavorite: (Game) -> Unit,
@@ -52,6 +53,8 @@ fun CatalogScreen(
     onPlay: (Game) -> Unit
 ) {
     var focusedPath by remember { mutableStateOf<String?>(null) }
+    var restoredFocus by remember { mutableIntStateOf(focusReturn) }
+    var focusedRow by remember { mutableStateOf<String?>(null) }
     var selectedGenre by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -165,7 +168,18 @@ fun CatalogScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     items(if (preview) list.take(12) else list, key = { it.romPath }) { game ->
-                        GameCard(game, onFocus = { focusedPath = game.romPath }, onClick = { onPlay(game) })
+                        val cardFocus = remember { FocusRequester() }
+                        LaunchedEffect(focusReturn) {
+                            if (focusReturn != restoredFocus && focusedRow == label && focusedPath == game.romPath) {
+                                restoredFocus = focusReturn
+                                cardFocus.requestFocus()
+                            }
+                        }
+                        GameCard(
+                            game, Modifier.focusRequester(cardFocus),
+                            onFocus = { focusedRow = label; focusedPath = game.romPath },
+                            onClick = { focusedRow = label; focusedPath = game.romPath; onPlay(game) }
+                        )
                     }
                 }
             }
@@ -198,7 +212,7 @@ private fun Hero(
 }
 
 @Composable
-private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
+private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "scale")
     val shape = RoundedCornerShape(6.dp)
@@ -225,7 +239,7 @@ private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
     val placeholderRatio = if (game.console == GameConsole.SNES) 7f / 5f else 3f / 4f
 
     Box(
-        Modifier
+        modifier
             .height(124.dp)
             .width(124.dp * (ratio ?: placeholderRatio))
             .scale(scale)

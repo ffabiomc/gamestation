@@ -53,6 +53,12 @@ class OnlineCatalog(private val context: Context) {
 
     fun isDownloaded(game: Game): Boolean = fileFor(game).isFile
 
+    fun removeDownload(game: Game): Boolean {
+        if (game.downloadUrl == null) return false
+        val file = fileFor(game)
+        return !file.exists() || file.delete()
+    }
+
     fun download(game: Game, checkActive: () -> Unit = {}, onProgress: (Int?) -> Unit): String {
         checkActive()
         val target = fileFor(game)

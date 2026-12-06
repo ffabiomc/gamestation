@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
     private var bulkStatus by mutableStateOf("")
     private var bulkDownload: Job? = null
     private var downloadedPaths by mutableStateOf<Set<String>>(emptySet())
+    private var removeGame by mutableStateOf<Game?>(null)
+    private var focusReturn by mutableStateOf(0)
     private var pendingGame by mutableStateOf<Game?>(null)
     private var busy by mutableStateOf(false)
     private var downloadError by mutableStateOf("")
@@ -71,6 +73,10 @@ class MainActivity : ComponentActivity() {
     private var showSplash by mutableStateOf(true)
     private var showSettings by mutableStateOf(false)
     private var folderSet by mutableStateOf(false)
+
+    private val emulator = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        focusReturn++
+    }
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -127,6 +133,7 @@ class MainActivity : ComponentActivity() {
                         status = status,
                         favorites = favorites,
                         recent = recent,
+                        focusReturn = focusReturn,
                         isDownloaded = { it.romPath in downloadedPaths },
                         onAdd = { if (!busy) showImport = true },
                         onFavorite = { toggleFavorite(it) },
@@ -136,16 +143,32 @@ class MainActivity : ComponentActivity() {
                 }
                 pendingGame?.let { game ->
                     val focus = remember { FocusRequester() }
+                    val downloaded = game.romPath in downloadedPaths
                     val action = when {
-                        recent.contains(game.romPath) && (game.downloadUrl == null || online.isDownloaded(game)) -> "Continuar"
-                        game.downloadUrl != null && !online.isDownloaded(game) -> "Baixar e jogar"
+                        recent.contains(game.romPath) && (game.downloadUrl == null || downloaded) -> "Continuar"
+                        game.downloadUrl != null && !downloaded -> "Baixar e jogar"
                         else -> "Jogar"
                     }
                     AlertDialog(
                         onDismissRequest = { if (!busy) pendingGame = null },
                         title = { Text(game.title) },
-                        text = { Text(if (busy) status.ifBlank { "Preparando jogo…" } else
-                            downloadError.ifBlank { game.description.ifBlank { game.console.label } }) },
+                        text = {
+                            androidx.compose.foundation.layout.Column {
+                                val availability = when {
+                                    game.downloadUrl == null -> "No dispositivo"
+                                    downloaded -> "Disponível offline"
+                                    else -> "Disponível para baixar"
+                                }
+                                Text(if (busy) status.ifBlank { "Preparando jogo…" } else
+                                    downloadError.ifBlank { listOfNotNull(availability, game.description.takeIf(String::isNotBlank)).joinToString("\n\n") })
+                                if (downloaded && !busy && removeGame == null) {
+                                    TextButton(onClick = { removeGame = game },
+                                        modifier = Modifier.gamepadConfirm { removeGame = game }) {
+                                        Text("Remover download")
+                                    }
+                                }
+                            }
+                        },
                         confirmButton = {
                             TextButton(onClick = { play(game) }, enabled = !busy,
                                 modifier = Modifier.focusRequester(focus).gamepadConfirm { if (!busy) play(game) }) {
@@ -158,6 +181,23 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.gamepadConfirm { if (!busy) toggleFavorite(game) }) {
                                 Text(if (game.romPath in favorites) "Desfavoritar" else "Favoritar")
                             }
+                        }
+                    )
+                }
+                removeGame?.let { game ->
+                    val focus = remember { FocusRequester() }
+                    AlertDialog(
+                        onDismissRequest = { removeGame = null },
+                        title = { Text("Remover download?") },
+                        text = { Text("O download de ${game.title} será removido deste aparelho. Seu progresso e favorito serão mantidos.") },
+                        confirmButton = {
+                            TextButton(onClick = { removeDownload(game) },
+                                modifier = Modifier.gamepadConfirm { removeDownload(game) }) { Text("Remover") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { removeGame = null },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { removeGame = null }) { Text("Cancelar") }
+                            LaunchedEffect(game.romPath) { focus.requestFocus() }
                         }
                     )
                 }
@@ -238,6 +278,23 @@ class MainActivity : ComponentActivity() {
         }
         downloadedPaths = downloadedPaths + available
         onlineGames = catalog
+    }
+
+    private fun removeDownload(game: Game) {
+        removeGame = null
+        if (busy || game.downloadUrl == null) return
+        busy = true
+        status = "Removendo download…"
+        lifecycleScope.launch {
+            try {
+                val removed = withContext(Dispatchers.IO) { online.removeDownload(game) }
+                if (removed) downloadedPaths = downloadedPaths - game.romPath
+                downloadError = if (removed) "" else "Não foi possível remover o download."
+            } finally {
+                busy = false
+                status = ""
+            }
+        }
     }
 
     private fun requestOfflineCatalog() {
@@ -413,7 +470,7 @@ class MainActivity : ComponentActivity() {
                 recent = (listOf(game.romPath) + recent.filterNot { it == game.romPath }).take(24)
                 preferences.edit().putString("recent", recent.joinToString("\n")).apply()
                 pendingGame = null
-                startActivity(
+                emulator.launch(
                     Intent(this@MainActivity, EmulatorActivity::class.java)
                         .putExtra(EmulatorActivity.EXTRA_ROM, path)
                         .putExtra(EmulatorActivity.EXTRA_CORE, core)
