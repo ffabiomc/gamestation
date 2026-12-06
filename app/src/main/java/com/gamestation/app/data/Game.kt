@@ -15,5 +15,6 @@ data class Game(
     val ext: String,
     val isDocument: Boolean,
     val coverPath: String?,
-    val description: String
+    val description: String,
+    val downloadUrl: String? = null
 )

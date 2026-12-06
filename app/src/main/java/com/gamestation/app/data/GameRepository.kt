@@ -8,7 +8,7 @@ import java.io.File
 /**
  * Jogos vêm de dois lugares:
  *  1. Pasta do app: Android/data/com.gamestation.app/files/games
- *  2. Pasta escolhida em Configurações (se houver). Subpastas não são lidas.
+ *  2. Pasta escolhida em Configurações (se houver). Inclui subpastas.
  * Capas e descrições ficam sempre na pasta do app:
  *   games/capas/Nome.png  e  games/info/Nome.txt
  */
@@ -36,13 +36,13 @@ class GameRepository(private val context: Context) {
             )
         }
 
-        val local = root.listFiles().orEmpty()
+        val local = root.walkTopDown().maxDepth(16)
             .filter { it.isFile }
-            .mapNotNull { build(it.nameWithoutExtension, it.extension, it.absolutePath, false) }
+            .mapNotNull { build(it.nameWithoutExtension, it.extension, it.absolutePath, false) }.toList()
 
         val chosen = Settings.folderUri?.let { uri ->
             runCatching {
-                DocumentFile.fromTreeUri(context, Uri.parse(uri))?.listFiles().orEmpty()
+                DocumentFile.fromTreeUri(context, Uri.parse(uri))?.let { documents(it, 0) }.orEmpty()
                     .filter { it.isFile }
                     .mapNotNull { f ->
                         val fileName = f.name ?: return@mapNotNull null
@@ -52,6 +52,11 @@ class GameRepository(private val context: Context) {
         }.orEmpty()
 
         return (local + chosen).sortedBy { it.title }
+    }
+
+    private fun documents(folder: DocumentFile, depth: Int): List<DocumentFile> {
+        if (depth >= 16) return emptyList()
+        return folder.listFiles().flatMap { if (it.isDirectory) documents(it, depth + 1) else listOf(it) }
     }
 
     fun saveCover(game: Game, bytes: ByteArray) {

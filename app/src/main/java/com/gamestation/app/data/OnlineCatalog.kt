@@ -1,0 +1,150 @@
+package com.gamestation.app.data
+
+import android.content.Context
+import android.net.Uri
+import android.util.AtomicFile
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
+
+class OnlineCatalog(private val context: Context) {
+    private val base = "https://fabiomenezes.com/snes/"
+    private val cache = AtomicFile(File(context.filesDir, "snes-catalog.json"))
+    private val directory = File(context.filesDir, "snes-downloads")
+
+    fun load(): List<Game> {
+        val bundled = context.assets.open("catalogo.json").bufferedReader().use { parse(it.readText()) }
+        val cached = runCatching { parse(cache.readFully().decodeToString()) }.getOrDefault(emptyList())
+        return merge(bundled, cached)
+    }
+
+    fun refresh(): List<Game> {
+        val json = request(base + "catalogo.json") { input, _ ->
+            input.readBounded(2 * 1024 * 1024).decodeToString()
+        }
+        val latest = parse(json)
+        check(latest.isNotEmpty()) { "Catálogo vazio" }
+        val games = merge(load(), latest)
+        val previous = runCatching {
+            JSONObject(cache.readFully().decodeToString()).getJSONArray("jogos")
+        }.getOrNull()
+        val records = linkedMapOf<String, JSONObject>()
+        listOfNotNull(previous, JSONObject(json).getJSONArray("jogos")).forEach { array ->
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val path = item.optString("caminho_rom")
+                if (validPath(path)) records[path] = item
+            }
+        }
+        val output = cache.startWrite()
+        try {
+            val combined = JSONObject().put("jogos", org.json.JSONArray(records.values.toList()))
+            output.write(combined.toString().encodeToByteArray())
+            cache.finishWrite(output)
+        } catch (e: Exception) {
+            cache.failWrite(output)
+            throw e
+        }
+        return games
+    }
+
+    fun isDownloaded(game: Game): Boolean = fileFor(game).isFile
+
+    fun download(game: Game, onProgress: (Int?) -> Unit): String {
+        val target = fileFor(game)
+        if (target.isFile) return target.absolutePath
+        check(directory.isDirectory || directory.mkdirs())
+        val temporary = File.createTempFile("download-", ".part", directory)
+        try {
+            request(requireNotNull(game.downloadUrl)) { input, length ->
+                val limit = 16L * 1024 * 1024
+                if (length > limit) throw IOException("Jogo acima do limite")
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    var lastProgress = -1
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count == -1) break
+                        total += count
+                        if (total > limit) throw IOException("Jogo acima do limite")
+                        output.write(buffer, 0, count)
+                        val percent = if (length > 0) (total * 100 / length).toInt().coerceAtMost(100) else 0
+                        if (lastProgress != percent) {
+                            lastProgress = percent
+                            onProgress(percent.takeIf { length > 0 })
+                        }
+                    }
+                    if (total == 0L || (length >= 0 && total != length)) {
+                        throw IOException("Download incompleto")
+                    }
+                }
+            }
+            if (!temporary.renameTo(target)) throw IOException("Falha ao guardar o jogo")
+            return target.absolutePath
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    private fun fileFor(game: Game): File {
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(game.romPath.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+        return File(directory, "$key.${game.ext}")
+    }
+
+    private fun parse(json: String): List<Game> {
+        val array = JSONObject(json).getJSONArray("jogos")
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val path = item.optString("caminho_rom")
+            if (!validPath(path)) return@mapNotNull null
+            val name = path.substringAfterLast('/').substringBeforeLast('.')
+            val url = base + path.split('/').joinToString("/") { Uri.encode(it) }
+            Game(
+                item.optString("titulo").ifBlank { name }, GameConsole.SNES,
+                url, name, path.substringAfterLast('.').lowercase(), false,
+                item.optString("capa").takeIf { it.startsWith("https://") },
+                item.optString("descricao"), url
+            )
+        }.distinctBy { it.romPath }
+    }
+
+    private fun validPath(path: String): Boolean =
+        path.substringAfterLast('.', "").lowercase() in GameConsole.SNES.extensions &&
+            path.split('/').all { it.isNotBlank() && it != "." && it != ".." } &&
+            '\\' !in path && path.none { it.isISOControl() }
+
+    private fun merge(old: List<Game>, new: List<Game>): List<Game> =
+        (old.associateBy { it.romPath } + new.associateBy { it.romPath }).values.sortedBy { it.title }
+
+    private fun <T> request(url: String, read: (InputStream, Long) -> T): T {
+        val connection = URL(url).openConnection() as HttpsURLConnection
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 10_000
+        connection.readTimeout = 15_000
+        try {
+            if (connection.responseCode != 200 || connection.contentType.orEmpty().startsWith("text/html")) {
+                throw IOException("Arquivo indisponível no servidor")
+            }
+            return connection.inputStream.use { read(it, connection.contentLengthLong) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun InputStream.readBounded(limit: Int): ByteArray {
+        val data = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) break
+            if (data.size() + count > limit) throw IOException("Catálogo acima do limite")
+            data.write(buffer, 0, count)
+        }
+        return data.toByteArray()
+    }
+}

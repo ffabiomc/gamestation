@@ -10,12 +10,17 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -32,12 +37,38 @@ fun CatalogScreen(
     games: List<Game>,
     gamesFolder: String,
     status: String,
-    onRefresh: () -> Unit,
+    favorites: Set<String>,
+    recent: List<String>,
+    isDownloaded: (Game) -> Boolean,
+    onAdd: () -> Unit,
+    onFavorite: (Game) -> Unit,
     onSettings: () -> Unit,
     onPlay: (Game) -> Unit
 ) {
     var focusedPath by remember { mutableStateOf<String?>(null) }
-    val focused = games.firstOrNull { it.romPath == focusedPath } ?: games.firstOrNull()
+    var searching by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val menuFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val filtered = remember(games, query) {
+        val term = searchKey(query.trim())
+        games.filter { searchKey(it.title).contains(term) }
+    }
+    val focused = filtered.firstOrNull { it.romPath == focusedPath } ?: filtered.firstOrNull()
+    LaunchedEffect(searching) {
+        if (searching) {
+            searchFocus.requestFocus()
+            keyboard?.show()
+        } else {
+            menuFocus.requestFocus()
+        }
+    }
+    BackHandler(searching) {
+        keyboard?.hide()
+        query = ""
+        searching = false
+    }
 
     Column(Modifier.fillMaxSize().background(GsBlack)) {
         Row(
@@ -52,20 +83,42 @@ fun CatalogScreen(
             if (status.isNotBlank()) {
                 Text(status, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
             }
-            HeaderButton("Configurações", onSettings)
+            HeaderButton("Busca", Modifier.focusRequester(menuFocus)) { searching = !searching; if (!searching) query = "" }
             Spacer(Modifier.width(8.dp))
-            HeaderButton("Atualizar capas", onRefresh)
+            HeaderButton("Adicionar jogos", onClick = onAdd)
+            Spacer(Modifier.width(8.dp))
+            HeaderButton("Configurações", onClick = onSettings)
+        }
+
+        if (searching) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                label = { Text("Nome do jogo") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp).focusRequester(searchFocus)
+            )
         }
 
         if (games.isEmpty()) {
             EmptyState(gamesFolder)
             return@Column
         }
+        if (filtered.isEmpty()) {
+            Text("Nenhum jogo encontrado", color = Color.White, modifier = Modifier.padding(32.dp))
+            return@Column
+        }
 
-        Hero(focused, Modifier.weight(0.42f))
+        if (!searching) Hero(focused, Modifier.weight(0.36f), onPlay, onFavorite, focused?.romPath in favorites, isDownloaded)
 
-        LazyColumn(Modifier.weight(0.58f), contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(games.groupBy { it.console.label }.toList(), key = { it.first }) { (label, list) ->
+        val sections = if (searching) listOf("Resultados" to filtered) else listOf(
+            "Continuar jogando" to recent.mapNotNull { path -> games.firstOrNull { it.romPath == path } },
+            "Favoritos" to games.filter { it.romPath in favorites },
+            "Baixados" to games.filter { it.downloadUrl != null && isDownloaded(it) },
+            "Meus jogos" to games.filter { it.downloadUrl == null },
+            "Todos os jogos" to games
+        ).filter { it.second.isNotEmpty() }
+
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+            items(sections, key = { it.first }) { (label, list) ->
                 Text(
                     label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 48.dp, top = 8.dp, bottom = 8.dp)
@@ -84,17 +137,26 @@ fun CatalogScreen(
 }
 
 @Composable
-private fun Hero(game: Game?, modifier: Modifier) {
+private fun Hero(
+    game: Game?, modifier: Modifier, onPlay: (Game) -> Unit, onFavorite: (Game) -> Unit,
+    favorite: Boolean, isDownloaded: (Game) -> Boolean
+) {
     Column(modifier.fillMaxWidth().padding(horizontal = 48.dp), verticalArrangement = Arrangement.Center) {
-        Text(game?.title.orEmpty(), color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Medium)
+        Text(game?.title.orEmpty(), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(6.dp))
         Text(game?.console?.label.orEmpty(), color = GsGrayText, fontSize = 14.sp)
         Spacer(Modifier.height(10.dp))
         Text(
             game?.description?.ifBlank { "Sem descrição ainda." }.orEmpty(),
-            color = GsGrayText, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            color = GsGrayText, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.widthIn(max = 560.dp)
         )
+        if (game != null) {
+            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeaderButton(if (game.downloadUrl != null && !isDownloaded(game)) "Baixar e jogar" else "Jogar") { onPlay(game) }
+                HeaderButton(if (favorite) "Desfavoritar" else "Favoritar") { onFavorite(game) }
+            }
+        }
     }
 }
 
@@ -116,10 +178,10 @@ private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         if (game.coverPath != null) {
-            AsyncImage(File(game.coverPath), game.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(if (game.coverPath.startsWith("https://")) game.coverPath else File(game.coverPath), game.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             Text(
-                game.title + "\nSem capa", color = GsGrayText, fontSize = 12.sp,
+                game.title, color = GsGrayText, fontSize = 12.sp,
                 modifier = Modifier.padding(10.dp)
             )
         }
@@ -127,11 +189,11 @@ private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HeaderButton(label: String, onClick: () -> Unit) {
+private fun HeaderButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var isFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(4.dp)
     Box(
-        Modifier
+        modifier
             .clip(shape)
             .border(if (isFocused) 2.dp else 1.dp, if (isFocused) Color.White else Color(0xFF444444), shape)
             .onFocusChanged { isFocused = it.isFocused }
@@ -151,3 +213,8 @@ private fun EmptyState(folder: String) {
         Text(folder, color = Color.White, fontSize = 15.sp)
     }
 }
+
+
+private fun searchKey(text: String): String =
+    java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").lowercase()

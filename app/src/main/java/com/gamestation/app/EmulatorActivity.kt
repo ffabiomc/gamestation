@@ -36,6 +36,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.data.Settings
 import com.gamestation.app.ui.GameStationTheme
+import com.gamestation.app.ui.GamepadNavigation
+import com.gamestation.app.ui.navigationKey
 import com.gamestation.app.ui.SettingsScreen
 import com.gamestation.app.ui.TouchControls
 import com.gamestation.app.ui.GsRed
@@ -56,6 +58,7 @@ class EmulatorActivity : ComponentActivity() {
 
     private lateinit var retroView: GLRetroView
     private lateinit var gameName: String
+    private val navigation = GamepadNavigation()
     private var menuOpen by mutableStateOf(false)
     private var inSettings by mutableStateOf(false)
     private var settingsVersion by mutableStateOf(0)
@@ -232,7 +235,8 @@ class EmulatorActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        val key = event.keyCode
+        val uiEvent = if (menuOpen) navigationKey(event) else event
+        val key = uiEvent.keyCode
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_MODE) {
             if (event.action == KeyEvent.ACTION_UP) {
                 if (inSettings) inSettings = false else setMenu(!menuOpen)
@@ -240,16 +244,15 @@ class EmulatorActivity : ComponentActivity() {
             return true
         }
         if (menuOpen) {
-            val mapped = if (key == KeyEvent.KEYCODE_BUTTON_A)
-                KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER) else event
-            return super.dispatchKeyEvent(mapped)
+            return super.dispatchKeyEvent(uiEvent)
         }
         retroView.sendKeyEvent(event.action, remap(key), portOf(event.deviceId))
         return true
     }
 
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (menuOpen || event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) {
+        if (menuOpen) return navigation.move(event, ::dispatchKeyEvent) || super.onGenericMotionEvent(event)
+        if (event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) {
             return super.onGenericMotionEvent(event)
         }
         val port = portOf(event.deviceId)
