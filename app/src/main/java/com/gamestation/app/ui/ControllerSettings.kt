@@ -26,6 +26,8 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
         data class Button(val code: Int, val label: String) : Capture
     }
 
+    var testing by mutableStateOf(false)
+        private set
     var console by mutableStateOf(GameConsole.SNES)
     var device by mutableStateOf<InputDevice?>(null)
         private set
@@ -41,6 +43,12 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
     private var profileVersion by mutableIntStateOf(0)
     private var capture: Capture? = null
     private var physicalKey: Pair<Int, Int>? = null
+
+    fun toggleTest() {
+        testing = !testing
+        lastInput = ""
+        axes = ""
+    }
 
     fun assign(port: Int) {
         capture = Capture.Player(port)
@@ -92,6 +100,12 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
             val state = if (event.action == KeyEvent.ACTION_UP) "solto" else "pressionado"
             lastInput = "${ControllerProfiles.buttonName(event.keyCode)} · $state"
         }
+        if (testing) {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
+            if (event.action == KeyEvent.ACTION_UP && event.keyCode == KeyEvent.KEYCODE_BUTTON_B &&
+                event.eventTime - event.downTime >= 1_000) toggleTest()
+            return true
+        }
         val target = capture ?: return false
         if (event.keyCode == KeyEvent.KEYCODE_BACK || !ControllerProfiles.isController(device)) return false
         val key = event.deviceId to event.keyCode
@@ -130,7 +144,7 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
                 "Esq. %+.1f / %+.1f · Dir. %+.1f / %+.1f · Direcional %+.0f / %+.0f",
                 x, y, rightX, rightY, hatX, hatY)
         }
-        return capture != null
+        return testing || capture != null
     }
 
     @Composable
@@ -148,7 +162,10 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
 @Composable
 fun ControllerSettings(state: ControllerSetupState, onBack: () -> Unit) {
     val first = remember { FocusRequester() }
-    BackHandler { if (!state.cancel()) onBack() }
+    BackHandler {
+        if (state.testing) state.toggleTest()
+        else if (!state.cancel()) onBack()
+    }
     LaunchedEffect(Unit) { first.requestFocus() }
     Column(Modifier.fillMaxSize().background(GsBlack).safeDrawingPadding().padding(28.dp)) {
         Text("Controles", color = Color.White, fontSize = 24.sp)
@@ -157,8 +174,15 @@ fun ControllerSettings(state: ControllerSetupState, onBack: () -> Unit) {
         Text(state.axes, color = GsGrayText)
         val feedback = state.prompt.ifBlank { state.message }
         if (feedback.isNotBlank()) Text(feedback, color = Color.White)
+        if (state.testing) {
+            Text("Pressione os botões e mova os analógicos. Para sair, use Voltar ou segure B por um segundo.",
+                color = GsGrayText)
+        }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SettingRow("Atribuir Jogador 1", state.playerLabel(0), Modifier.focusRequester(first)) { state.assign(0) }
+            SettingRow(if (state.testing) "Sair do teste" else "Testar controle", "",
+                Modifier.focusRequester(first), onClick = state::toggleTest)
+            if (state.testing) return@Column
+            SettingRow("Atribuir Jogador 1", state.playerLabel(0)) { state.assign(0) }
             SettingRow("Atribuir Jogador 2", state.playerLabel(1)) { state.assign(1) }
             SettingRow("Atribuição automática", "") { state.clearPlayers() }
             SettingRow("Console do perfil", state.console.label) {
@@ -205,3 +229,4 @@ private fun controlActions(console: GameConsole): List<Pair<String, Int>> {
         "L2" to KeyEvent.KEYCODE_BUTTON_L2, "R2" to KeyEvent.KEYCODE_BUTTON_R2
     ) else emptyList()
 }
+
