@@ -1,0 +1,292 @@
+package com.gamestation.app
+
+import android.os.Bundle
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.gamestation.app.data.Settings
+import com.gamestation.app.ui.GameStationTheme
+import com.gamestation.app.ui.GsRed
+import com.swordfish.libretrodroid.GLRetroView
+import com.swordfish.libretrodroid.GLRetroViewData
+import com.swordfish.libretrodroid.ShaderConfig
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.io.File
+
+class EmulatorActivity : ComponentActivity() {
+
+    companion object {
+        const val EXTRA_ROM = "rom"
+        const val EXTRA_CORE = "core"
+    }
+
+    private lateinit var retroView: GLRetroView
+    private lateinit var gameName: String
+    private var menuOpen by mutableStateOf(false)
+    private var baseWidth = 256
+    private var perfectScale = 0
+
+    private val statesDir by lazy { File(filesDir, "estados").apply { mkdirs() } }
+    private val savesDir by lazy { File(filesDir, "saves").apply { mkdirs() } }
+    private val autoState get() = File(statesDir, "$gameName.auto")
+    private val slotState get() = File(statesDir, "$gameName.slot1")
+    private val sramFile get() = File(savesDir, "$gameName.srm")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val romPath = intent.getStringExtra(EXTRA_ROM)
+        val coreLib = intent.getStringExtra(EXTRA_CORE)
+        if (romPath == null || coreLib == null) { finish(); return }
+        gameName = File(romPath).nameWithoutExtension
+        Settings.init(this)
+        baseWidth = if (coreLib.contains("genesis")) 320 else 256
+        perfectScale = if (Settings.sharpness == 2) {
+            val m = resources.displayMetrics
+            maxOf(1, minOf(m.heightPixels / 224, m.widthPixels / baseWidth))
+        } else 0
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+
+        val data = GLRetroViewData(this).apply {
+            coreFilePath = coreLib
+            gameFilePath = romPath
+            systemDirectory = filesDir.absolutePath
+            savesDirectory = savesDir.absolutePath
+            saveRAMState = sramFile.takeIf { it.exists() }?.readBytes()
+            shader = pickShader()
+            preferLowLatencyAudio = true
+        }
+        retroView = GLRetroView(this, data)
+        lifecycle.addObserver(retroView)
+        applyAspect()
+
+        val root = FrameLayout(this)
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        root.addView(retroView, gameLayoutParams())
+        root.addView(ComposeView(this).apply {
+            setContent {
+                GameStationTheme {
+                    ScanlineOverlay(Settings.scanlines, perfectScale)
+                    if (menuOpen) {
+                        PauseMenu(
+                            onResume = { setMenu(false) },
+                            onSave = { saveSlot() },
+                            onLoad = { loadSlot() },
+                            onExit = { exitGame() }
+                        )
+                    }
+                }
+            }
+        }, FrameLayout.LayoutParams(match, match))
+        setContentView(root)
+
+        // Retoma de onde parou (salvamento automático)
+        lifecycleScope.launch {
+            retroView.getGLRetroEvents()
+                .filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>()
+                .first()
+            applyAspect()
+            if (autoState.exists()) runCatching { retroView.unserializeState(autoState.readBytes()) }
+        }
+    }
+
+    // ---------- Entrada (teclado, controle remoto, gamepads USB/Bluetooth) ----------
+
+    private fun portOf(deviceId: Int): Int {
+        val pads = InputDevice.getDeviceIds().filter { id ->
+            val sources = InputDevice.getDevice(id)?.sources ?: 0
+            sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+        }
+        return pads.indexOf(deviceId).coerceAtLeast(0)
+    }
+
+    /** Filtro escolhido tem prioridade; senão, a nitidez (suave/nítido/pixel perfeito). */
+    private fun pickShader(): ShaderConfig = when {
+        Settings.filter == 1 -> ShaderConfig.CRT
+        Settings.filter == 2 -> ShaderConfig.LCD
+        Settings.sharpness >= 1 -> sharpShader() ?: ShaderConfig.Default
+        else -> ShaderConfig.Default
+    }
+
+    /** Shader "Sharp" da biblioteca, buscado por reflexão: se não existir, usa o padrão. */
+    private fun sharpShader(): ShaderConfig? = runCatching {
+        Class.forName("com.swordfish.libretrodroid.ShaderConfig\$Sharp").getField("INSTANCE").get(null) as ShaderConfig
+    }.getOrNull()
+
+    /** Pixel perfeito: a imagem ocupa um múltiplo inteiro do tamanho original, centralizada. */
+    private fun gameLayoutParams(): FrameLayout.LayoutParams {
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        if (perfectScale <= 0) return FrameLayout.LayoutParams(match, match)
+        return FrameLayout.LayoutParams(baseWidth * perfectScale, 224 * perfectScale, Gravity.CENTER)
+    }
+
+    /** Proporção da imagem: tela cheia (padrão), original, 4:3 ou 16:9. Usa reflexão para não quebrar se a biblioteca mudar. */
+    private fun applyAspect() {
+        val ratio = if (perfectScale > 0) baseWidth / 224f else when (Settings.aspect) {
+            0 -> resources.displayMetrics.let { it.widthPixels.toFloat() / it.heightPixels }
+            2 -> 4f / 3f
+            3 -> 16f / 9f
+            else -> return
+        }
+        runCatching {
+            retroView.javaClass
+                .getMethod("setViewportAspectRatio", Float::class.javaPrimitiveType)
+                .invoke(retroView, ratio)
+        }
+    }
+
+    /** Layout estilo Nintendo: troca A↔B e X↔Y. */
+    private fun remap(code: Int): Int {
+        if (!Settings.nintendoLayout) return code
+        return when (code) {
+            KeyEvent.KEYCODE_BUTTON_A -> KeyEvent.KEYCODE_BUTTON_B
+            KeyEvent.KEYCODE_BUTTON_B -> KeyEvent.KEYCODE_BUTTON_A
+            KeyEvent.KEYCODE_BUTTON_X -> KeyEvent.KEYCODE_BUTTON_Y
+            KeyEvent.KEYCODE_BUTTON_Y -> KeyEvent.KEYCODE_BUTTON_X
+            else -> code
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (event.action == KeyEvent.ACTION_UP) setMenu(!menuOpen)
+            return true
+        }
+        if (menuOpen) {
+            val mapped = if (key == KeyEvent.KEYCODE_BUTTON_A)
+                KeyEvent(event.action, KeyEvent.KEYCODE_DPAD_CENTER) else event
+            return super.dispatchKeyEvent(mapped)
+        }
+        retroView.sendKeyEvent(event.action, remap(key), portOf(event.deviceId))
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (menuOpen || event.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK) {
+            return super.onGenericMotionEvent(event)
+        }
+        val port = portOf(event.deviceId)
+        retroView.sendMotionEvent(
+            GLRetroView.MOTION_SOURCE_DPAD,
+            event.getAxisValue(MotionEvent.AXIS_HAT_X), event.getAxisValue(MotionEvent.AXIS_HAT_Y), port
+        )
+        retroView.sendMotionEvent(
+            GLRetroView.MOTION_SOURCE_ANALOG_LEFT,
+            event.getAxisValue(MotionEvent.AXIS_X), event.getAxisValue(MotionEvent.AXIS_Y), port
+        )
+        return true
+    }
+
+    // ---------- Menu de pausa e salvamentos ----------
+
+    private fun setMenu(open: Boolean) {
+        menuOpen = open
+        retroView.frameSpeed = if (open) 0 else 1
+        retroView.audioEnabled = !open
+    }
+
+    private fun saveSlot() {
+        runCatching { slotState.writeBytes(retroView.serializeState()) }
+            .onSuccess { toast("Jogo salvo") }
+            .onFailure { toast("Não foi possível salvar") }
+        setMenu(false)
+    }
+
+    private fun loadSlot() {
+        if (!slotState.exists()) { toast("Nenhum jogo salvo ainda"); return }
+        runCatching { retroView.unserializeState(slotState.readBytes()) }
+            .onSuccess { toast("Jogo carregado") }
+            .onFailure { toast("Não foi possível carregar") }
+        setMenu(false)
+    }
+
+    private fun persist() {
+        if (!::retroView.isInitialized) return
+        runCatching { autoState.writeBytes(retroView.serializeState()) }
+        runCatching { sramFile.writeBytes(retroView.serializeSRAM()) }
+    }
+
+    private fun exitGame() { persist(); finish() }
+
+    override fun onPause() {
+        persist()
+        super.onPause()
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun PauseMenu(onResume: () -> Unit, onSave: () -> Unit, onLoad: () -> Unit, onExit: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { first.requestFocus() }
+
+    Box(Modifier.fillMaxSize().background(Color(0xCC0A0A0A)), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Pausado", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            MenuButton("Continuar", onResume, Modifier.focusRequester(first))
+            MenuButton("Salvar jogo", onSave)
+            MenuButton("Carregar jogo", onLoad)
+            MenuButton("Sair para o catálogo", onExit)
+        }
+    }
+}
+
+@Composable
+private fun MenuButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.width(280.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A2A2A), contentColor = Color.White)
+    ) { Text(label, fontSize = 16.sp) }
+}
+
+/** Linhas escuras sobre a imagem, uma por linha original do jogo (224). */
+@Composable
+private fun ScanlineOverlay(level: Int, perfectScale: Int) {
+    if (level == 0) return
+    val alpha = when (level) { 1 -> 0.12f; 2 -> 0.22f; else -> 0.34f }
+    Canvas(Modifier.fillMaxSize()) {
+        val step = if (perfectScale > 0) perfectScale.toFloat() else size.height / 224f
+        val top = if (perfectScale > 0) (size.height - 224f * perfectScale) / 2f else 0f
+        var y = top + step * 0.55f
+        while (y < size.height) {
+            drawRect(Color.Black.copy(alpha = alpha), Offset(0f, y), Size(size.width, step * 0.4f))
+            y += step
+        }
+    }
+}
