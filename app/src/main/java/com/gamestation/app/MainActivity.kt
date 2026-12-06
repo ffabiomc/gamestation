@@ -44,6 +44,8 @@ import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.audio.SoundFx
 import com.gamestation.app.data.Game
 import com.gamestation.app.data.GameRepository
+import com.gamestation.app.data.GameSaves
+import com.gamestation.app.ui.GameDetailsScreen
 import com.gamestation.app.data.GameImporter
 import com.gamestation.app.data.MetadataScraper
 import com.gamestation.app.data.Settings
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity() {
     private var bulkStatus by mutableStateOf("")
     private var bulkDownload: Job? = null
     private var downloadedPaths by mutableStateOf<Set<String>>(emptySet())
+    private var restartGame by mutableStateOf<Game?>(null)
     private var removeGame by mutableStateOf<Game?>(null)
     private var focusReturn by mutableStateOf(0)
     private var pendingGame by mutableStateOf<Game?>(null)
@@ -231,6 +234,27 @@ class MainActivity : ComponentActivity() {
                     controllerSetup != null -> controllerSetup?.let { setup ->
                         ControllerSettings(setup) { controllerSetup = null }
                     }
+                    pendingGame != null -> pendingGame?.let { selected ->
+                        val game = (games + onlineGames).firstOrNull { it.romPath == selected.romPath } ?: selected
+                        val downloaded = game.romPath in downloadedPaths
+                        GameDetailsScreen(
+                            game = game,
+                            downloaded = downloaded,
+                            hasSave = hasCheckpoint(game),
+                            favorite = game.romPath in favorites,
+                            busy = busy,
+                            status = if (busy) status else downloadError,
+                            onDownload = { downloadForDetails(game) },
+                            onPlay = { play(game) },
+                            onRestart = { restartGame = game },
+                            onFavorite = { toggleFavorite(game) },
+                            onRemove = { removeGame = game },
+                            onBack = {
+                                pendingGame = null
+                                focusReturn++
+                            }
+                        )
+                    }
                     storageOpen -> StorageScreen(
                         entries = onlineGames.filter { it.romPath in downloadedPaths },
                         sizes = storageSizes,
@@ -293,46 +317,20 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                pendingGame?.let { game ->
-                    val focus = remember { FocusRequester() }
-                    val downloaded = game.romPath in downloadedPaths
-                    val action = when {
-                        recent.contains(game.romPath) && (game.downloadUrl == null || downloaded) -> "Continuar"
-                        game.downloadUrl != null && !downloaded -> "Baixar e jogar"
-                        else -> "Jogar"
-                    }
+                restartGame?.let { game ->
                     AlertDialog(
-                        onDismissRequest = { if (!busy) pendingGame = null },
-                        title = { Text(game.title) },
-                        text = {
-                            androidx.compose.foundation.layout.Column {
-                                val availability = when {
-                                    game.downloadUrl == null -> "No dispositivo"
-                                    downloaded -> "Disponível offline"
-                                    else -> "Disponível para baixar"
-                                }
-                                Text(if (busy) status.ifBlank { "Preparando jogo…" } else
-                                    downloadError.ifBlank { listOfNotNull(availability, game.description.takeIf(String::isNotBlank)).joinToString("\n\n") })
-                                if (downloaded && !busy && removeGame == null) {
-                                    TextButton(onClick = { removeGame = game },
-                                        modifier = Modifier.gamepadConfirm { removeGame = game }) {
-                                        Text("Remover download")
-                                    }
-                                }
-                            }
-                        },
+                        onDismissRequest = { restartGame = null },
+                        title = { Text("Reiniciar jogo?") },
+                        text = { Text("O jogo abrirá desde o início. O próximo salvamento automático substituirá o anterior. O save manual continuará disponível.") },
                         confirmButton = {
-                            TextButton(onClick = { play(game) }, enabled = !busy,
-                                modifier = Modifier.focusRequester(focus).gamepadConfirm { if (!busy) play(game) }) {
-                                Text(action)
-                            }
-                            LaunchedEffect(game.romPath) { focus.requestFocus() }
+                            val restart = { restartGame = null; play(game, restart = true) }
+                            TextButton(onClick = restart, modifier = Modifier.gamepadConfirm(restart)) { Text("Reiniciar") }
                         },
                         dismissButton = {
-                            TextButton(onClick = { toggleFavorite(game) }, enabled = !busy,
-                                modifier = Modifier.gamepadConfirm { if (!busy) toggleFavorite(game) }) {
-                                Text(if (game.romPath in favorites) "Desfavoritar" else "Favoritar")
-                            }
+                            val focus = remember { FocusRequester() }
+                            TextButton(onClick = { restartGame = null },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { restartGame = null }) { Text("Cancelar") }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
                         }
                     )
                 }
@@ -758,7 +756,54 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun play(game: Game) {
+    private fun hasCheckpoint(game: Game): Boolean {
+        val name = when {
+            game.downloadUrl != null -> online.saveName(game)
+            !game.isDocument -> File(game.romPath).nameWithoutExtension
+            else -> {
+                val uri = Uri.parse(game.romPath)
+                if (uri.scheme == "file") uri.path?.let { File(it).nameWithoutExtension } ?: safeRomName(game.name)
+                else safeRomName(game.name)
+            }
+        }
+        return GameSaves(filesDir, game.console, name).checkpoints.isNotEmpty()
+    }
+
+    private fun downloadForDetails(game: Game) {
+        if (busy || game.downloadUrl == null) return
+        downloadError = ""
+        busy = true
+        status = "Baixando jogo…"
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    online.download(game, checkActive = { ensureActive() }) { percent ->
+                        runOnUiThread { if (busy) status = percent?.let { "Baixando jogo… $it%" } ?: "Baixando jogo…" }
+                    }
+                }
+                markDownloaded(game)
+                val artwork = withContext(Dispatchers.IO) {
+                    try {
+                        online.storeArtwork(game) { ensureActive() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        game
+                    }
+                }
+                if (artwork.cachedCoverPath != game.cachedCoverPath) updateArtwork(artwork)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                downloadError = "Falha ao baixar o jogo. Confira a conexão e tente novamente."
+            } finally {
+                busy = false
+                status = ""
+            }
+        }
+    }
+
+    private fun play(game: Game, restart: Boolean = false) {
         val core = game.console.coreLib
         if (!File(applicationInfo.nativeLibraryDir, core).exists()) {
             Toast.makeText(this, "Core de ${game.console.label} não encontrado no app", Toast.LENGTH_LONG).show()
@@ -805,6 +850,7 @@ class MainActivity : ComponentActivity() {
                         .putExtra(EmulatorActivity.EXTRA_ROM, path)
                         .putExtra(EmulatorActivity.EXTRA_CORE, core)
                         .putExtra(EmulatorActivity.EXTRA_SYSTEM, system)
+                        .putExtra(EmulatorActivity.EXTRA_RESTART, restart)
                 )
             } catch (e: CancellationException) {
                 throw e

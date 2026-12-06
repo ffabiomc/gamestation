@@ -281,16 +281,11 @@ private fun coverRequest(context: Context, source: Any?, height: Int): ImageRequ
     ImageRequest.Builder(context).data(source).size(height * 2, height).crossfade(false).build()
 
 @Composable
-private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
-    var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "scale")
-    val shape = RoundedCornerShape(6.dp)
-
+internal fun rememberGameArtwork(game: Game, imageHeight: Int): AsyncImagePainter {
     val artwork = remember(game.coverPath, game.cachedCoverPath, game.artworkNames, game.name, game.console) { artworkSources(game) }
     var artworkIndex by remember(artwork) { mutableIntStateOf(0) }
     val source = artwork.getOrNull(artworkIndex)
     val context = LocalContext.current
-    val imageHeight = artworkHeight()
     val painter = key(source) {
         rememberAsyncImagePainter(
             remember(context, source, imageHeight) { coverRequest(context, source, imageHeight) }
@@ -300,6 +295,17 @@ private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClic
     LaunchedEffect(source, imageState) {
         if (source != null && imageState is AsyncImagePainter.State.Error) artworkIndex++
     }
+    return painter
+}
+
+@Composable
+private fun GameCard(game: Game, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit) {
+    var isFocused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "scale")
+    val shape = RoundedCornerShape(6.dp)
+
+    val painter = rememberGameArtwork(game, artworkHeight())
+    val imageState = painter.state
     val dimensions = (imageState as? AsyncImagePainter.State.Success)?.painter?.intrinsicSize
     val ratio = dimensions?.let { size ->
         (size.width / size.height).takeIf { it.isFinite() && it > 0f }

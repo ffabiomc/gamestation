@@ -37,6 +37,7 @@ import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.data.Settings
 import com.gamestation.app.data.ControllerProfiles
 import com.gamestation.app.data.GameConsole
+import com.gamestation.app.data.GameSaves
 import com.gamestation.app.ui.GameStationTheme
 import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
@@ -60,6 +61,7 @@ class EmulatorActivity : ComponentActivity() {
         const val EXTRA_ROM = "rom"
         const val EXTRA_CORE = "core"
         const val EXTRA_SYSTEM = "system"
+        const val EXTRA_RESTART = "restart"
     }
 
     private lateinit var retroView: GLRetroView
@@ -74,11 +76,6 @@ class EmulatorActivity : ComponentActivity() {
     private lateinit var gameConsole: GameConsole
     private var isPsp = false
     private var isPs1 = false
-    private val consoleSuffix get() = when {
-        isPsp -> "-psp"
-        isPs1 -> "-ps1"
-        else -> ""
-    }
     private val held = mutableSetOf<Int>()
     private var boxW = 0
     private var boxH = 0
@@ -86,11 +83,10 @@ class EmulatorActivity : ComponentActivity() {
     private var bufH = 0
     private var fixedBuffer = false
 
-    private val statesDir by lazy { File(filesDir, "estados$consoleSuffix").apply { mkdirs() } }
-    private val savesDir by lazy { File(filesDir, "saves$consoleSuffix").apply { mkdirs() } }
-    private val autoState get() = File(statesDir, "$gameName.auto")
-    private val slotState get() = File(statesDir, "$gameName.slot1")
-    private val sramFile get() = File(savesDir, "$gameName.srm")
+    private lateinit var saveFiles: GameSaves
+    private val autoState get() = saveFiles.automatic
+    private val slotState get() = saveFiles.manual
+    private val sramFile get() = saveFiles.sram
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -104,6 +100,7 @@ class EmulatorActivity : ComponentActivity() {
         isPs1 = coreLib.contains("pcsx_rearmed")
         gameConsole = GameConsole.values().firstOrNull { it.coreLib == coreLib } ?: GameConsole.SNES
         controllerProfiles = ControllerProfiles(this)
+        saveFiles = GameSaves(filesDir, gameConsole, gameName).apply { prepare() }
         computeLayout()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -121,7 +118,7 @@ class EmulatorActivity : ComponentActivity() {
             coreFilePath = coreLib
             gameFilePath = romPath
             systemDirectory = intent.getStringExtra(EXTRA_SYSTEM) ?: filesDir.absolutePath
-            savesDirectory = savesDir.absolutePath
+            savesDirectory = saveFiles.savesDirectory.absolutePath
             saveRAMState = sramFile.takeIf { it.exists() }?.readBytes()
             shader = pickShader()
             variables = when {
@@ -186,7 +183,11 @@ class EmulatorActivity : ComponentActivity() {
             retroView.getGLRetroEvents()
                 .filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>()
                 .first()
-            if (autoState.exists()) runCatching { retroView.unserializeState(autoState.readBytes()) }
+            if (!intent.getBooleanExtra(EXTRA_RESTART, false)) {
+                saveFiles.checkpoints.any { checkpoint ->
+                    runCatching { retroView.unserializeState(checkpoint.readBytes()) }.getOrDefault(false)
+                }
+            }
         }
     }
 
