@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     private var activePs1Bios by mutableStateOf<String?>(null)
     private val navigation = GamepadNavigation()
     private val preferences by lazy { getSharedPreferences("catalog-library", MODE_PRIVATE) }
+    private var catalogLoading by mutableStateOf(true)
     private var onlineGames by mutableStateOf<List<Game>>(emptyList())
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var recent by mutableStateOf<List<String>>(emptyList())
@@ -201,7 +202,7 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> CatalogScreen(
                         games = games + onlineGames,
-                        gamesFolder = repo.gamesDir.absolutePath,
+                        loading = catalogLoading,
                         status = status,
                         favorites = favorites,
                         recent = recent,
@@ -355,7 +356,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            showCatalog(withContext(Dispatchers.IO) { online.load() })
+            try {
+                showCatalog(withContext(Dispatchers.IO) { online.load() })
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                catalogUpdateStatus = "Não foi possível abrir o catálogo salvo"
+            } finally {
+                catalogLoading = false
+            }
         }
         if (savedInstanceState == null) openExternalRom(intent)
     }
@@ -414,7 +423,7 @@ class MainActivity : ComponentActivity() {
     private var catalogRefresh: Job? = null
 
     private fun refreshCatalog() {
-        if (busy || catalogRefresh?.isActive == true || onlineGames.isEmpty()) return
+        if (busy || catalogLoading || catalogRefresh?.isActive == true) return
         catalogUpdateStatus = "Consultando o site…"
         val previous = onlineGames.associateBy { it.romPath }
         catalogRefresh = lifecycleScope.launch {

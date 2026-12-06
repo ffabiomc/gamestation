@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,7 +41,7 @@ import com.gamestation.app.data.artworkSources
 @Composable
 fun CatalogScreen(
     games: List<Game>,
-    gamesFolder: String,
+    loading: Boolean,
     status: String,
     favorites: Set<String>,
     recent: List<String>,
@@ -51,6 +52,13 @@ fun CatalogScreen(
     onSettings: () -> Unit,
     onPlay: (Game) -> Unit
 ) {
+    if (loading && games.isEmpty()) {
+        Box(Modifier.fillMaxSize().background(GsBlack), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = GsRed)
+        }
+        return
+    }
+
     var focusedPath by remember { mutableStateOf<String?>(null) }
     var restoredFocus by remember { mutableIntStateOf(focusReturn) }
     var focusedRow by remember { mutableStateOf<String?>(null) }
@@ -112,10 +120,7 @@ fun CatalogScreen(
             )
         }
 
-        if (games.isEmpty()) {
-            EmptyState(gamesFolder)
-            return@Column
-        }
+        if (games.isEmpty()) return@Column
         if (filtered.isEmpty()) {
             Text("Nenhum jogo encontrado", color = Color.White, modifier = Modifier.padding(32.dp))
             return@Column
@@ -274,17 +279,6 @@ private fun HeaderButton(label: String, modifier: Modifier = Modifier, onClick: 
         Text(label, color = Color.White, fontSize = 12.sp)
     }
 }
-
-@Composable
-private fun EmptyState(folder: String) {
-    Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center) {
-        Text("Adicione seus primeiros jogos", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(8.dp))
-        Text("Copie os arquivos para esta pasta da TV:", color = GsGrayText, fontSize = 15.sp)
-        Text(folder, color = Color.White, fontSize = 15.sp)
-    }
-}
-
 
 private fun searchKey(text: String): String =
     java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
