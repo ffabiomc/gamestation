@@ -21,6 +21,8 @@ import com.gamestation.app.data.GameConsole
 import com.gamestation.app.data.OnlineCatalog
 import com.gamestation.app.data.PspAssets
 import com.gamestation.app.data.Ps1Bios
+import com.gamestation.app.data.Ps1Disc
+import com.gamestation.app.data.Ps1DiscException
 import android.provider.OpenableColumns
 import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
@@ -540,6 +542,15 @@ class MainActivity : ComponentActivity() {
         status = if (game.downloadUrl != null && !online.isDownloaded(game)) "Baixando jogo…" else "Preparando jogo…"
         lifecycleScope.launch {
             try {
+                withContext(Dispatchers.IO) {
+                    if (game.ext.equals("bin", true)) {
+                        val source = if (game.isDocument) contentResolver.openInputStream(Uri.parse(game.romPath))
+                            else File(game.romPath).inputStream()
+                        if (source != null && Ps1Disc.looksLikeCd(source)) {
+                            throw Ps1DiscException("Disco de PS1 em BIN. Abra o CUE da mesma pasta ou use uma cópia em CHD.")
+                        }
+                    }
+                }
                 val system = withContext(Dispatchers.IO) {
                     when (game.console) {
                         GameConsole.PSP -> PspAssets.prepare(this@MainActivity).absolutePath
@@ -552,6 +563,7 @@ class MainActivity : ComponentActivity() {
                         game.downloadUrl != null -> online.download(game) { percent ->
                             runOnUiThread { if (busy) status = percent?.let { "Baixando jogo… $it%" } ?: "Baixando jogo…" }
                         }
+                        game.ext.equals("cue", true) -> prepareCue(game)
                         game.isDocument -> materialize(game)
                         else -> game.romPath
                     }
@@ -570,6 +582,7 @@ class MainActivity : ComponentActivity() {
                 throw e
             } catch (e: Exception) {
                 downloadError = if (game.downloadUrl != null) "Falha ao baixar. Confira a conexão e tente novamente."
+                    else if (e is Ps1DiscException) e.message.orEmpty()
                     else if (e is InsufficientRomSpace) "Espaço insuficiente para abrir este jogo. Libere armazenamento ou copie para a pasta do app."
                     else "Não foi possível abrir o arquivo do jogo."
                 if (pendingGame == null) Toast.makeText(this@MainActivity, downloadError, Toast.LENGTH_LONG).show()
@@ -579,6 +592,51 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun prepareCue(game: Game): String {
+        val uri = if (game.isDocument) Uri.parse(game.romPath) else null
+        if (uri == null || uri.scheme == "file") {
+            val cue = if (uri == null) File(game.romPath) else uri.path?.let(::File)
+            if (cue?.isFile == true && cue.canRead()) {
+                for (name in Ps1Disc.tracks(cue.inputStream())) {
+                    val track = File(cue.parentFile, name)
+                    if (!track.isFile || !track.canRead() || track.length() == 0L) {
+                        throw Ps1DiscException("Faixa não encontrada ou inválida: $name")
+                    }
+                }
+                return cue.absolutePath
+            }
+            throw Ps1DiscException("Não foi possível ler o CUE. Selecione a pasta do disco no GameStation.")
+        }
+
+        fun open(source: Uri) = contentResolver.openInputStream(source)
+            ?: throw Ps1DiscException("Não foi possível ler o arquivo do disco.")
+        val names = Ps1Disc.tracks(open(uri))
+        val tracks = repo.cueTracks(uri, names)
+        val directory = File(cacheDir, "ps1-disc")
+        val required = tracks.sumOf { it.length().coerceAtLeast(0) }
+        directory.deleteRecursively()
+        check(directory.mkdirs())
+        if (required > directory.usableSpace) throw InsufficientRomSpace()
+        val cue = File(directory, "${safeRomName(game.name)}.cue")
+        try {
+            for ((name, track) in names.zip(tracks)) {
+                open(track.uri).use { source ->
+                    val bytes = File(directory, name).outputStream().use { source.copyTo(it) }
+                    if (bytes == 0L) throw Ps1DiscException("Faixa vazia: $name")
+                }
+            }
+            open(uri).use { source -> cue.outputStream().use { output -> source.copyTo(output) } }
+            return cue.absolutePath
+        } catch (e: Exception) {
+            directory.deleteRecursively()
+            throw e
+        }
+    }
+
+    private fun safeRomName(name: String): String =
+        name.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
+            .joinToString("").take(100).ifBlank { "Jogo" }
 
     private class InsufficientRomSpace : java.io.IOException()
 
@@ -595,8 +653,7 @@ class MainActivity : ComponentActivity() {
             contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
         }.getOrNull()
         if (size != null && size > dir.usableSpace) throw InsufficientRomSpace()
-        val name = game.name.map { if (it == '/' || it == '\\' || it.isISOControl()) '_' else it }
-            .joinToString("").take(100).ifBlank { "Jogo" }
+        val name = safeRomName(game.name)
         val out = File(dir, "$name.${game.ext}")
         val input = contentResolver.openInputStream(uri) ?: error("Arquivo indisponível")
         try {
