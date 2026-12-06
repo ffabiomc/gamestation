@@ -36,6 +36,7 @@ fun SettingsScreen(
     var lines by remember { mutableStateOf(Settings.scanlines) }
     var sound by remember { mutableStateOf(Settings.soundOn) }
     var nintendo by remember { mutableStateOf(Settings.nintendoLayout) }
+    var touch by remember { mutableStateOf(Settings.touchControls) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
     BackHandler(onBack = onBack)
@@ -56,7 +57,7 @@ fun SettingsScreen(
             Modifier.focusRequester(first)
         ) { filter = (filter + 1) % 3; Settings.filter = filter }
 
-        SettingRow("Nitidez dos pixels", listOf("Suave", "Nítido", "Pixel perfeito")[sharp]) {
+        SettingRow("Nitidez dos pixels", listOf("Suave", "Nítido", "Escala inteira")[sharp]) {
             sharp = (sharp + 1) % 3; Settings.sharpness = sharp
         }
 
@@ -76,6 +77,10 @@ fun SettingsScreen(
             nintendo = !nintendo; Settings.nintendoLayout = nintendo
         }
 
+        SettingRow("Controles na tela (celular)", if (touch) "Ligados" else "Desligados") {
+            touch = !touch; Settings.touchControls = touch
+        }
+
         SettingRow("Pasta dos jogos", if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)") {
             onPickFolder()
         }
@@ -87,7 +92,7 @@ fun SettingsScreen(
         SettingRow("Voltar ao catálogo", "", onClick = onBack)
 
         Spacer(Modifier.height(8.dp))
-        Text("GameStation 0.7", color = Color(0xFF777777), fontSize = 12.sp)
+        Text("GameStation 0.9", color = Color(0xFF777777), fontSize = 12.sp)
         Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
     }
 }

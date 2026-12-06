@@ -41,6 +41,11 @@ object Settings {
         get() = prefs.getBoolean("nintendo_layout", false)
         set(v) = prefs.edit().putBoolean("nintendo_layout", v).apply()
 
+    /** Joystick e botões na tela, para jogar no celular. Desligado por padrão. */
+    var touchControls: Boolean
+        get() = prefs.getBoolean("touch_controls", false)
+        set(v) = prefs.edit().putBoolean("touch_controls", v).apply()
+
     /** Pasta de jogos escolhida pelo usuário (endereço do seletor de pastas do Android). */
     var folderUri: String?
         get() = prefs.getString("folder_uri", null)

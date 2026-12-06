@@ -14,9 +14,9 @@ Antes do primeiro build, rode `bash scripts/baixar_cores.sh` para baixar os core
 (No GitHub Actions isso é feito automaticamente.)
 
 ## Imagem em telas atuais
-- Padrão: o jogo ocupa a tela toda (proporção "Tela cheia") com pixels suavizados (nitidez "Suave"). Os dois podem ser trocados em Configurações.
+- Padrão: o jogo ocupa a tela toda (esticado até as bordas) (proporção "Tela cheia") com pixels suavizados (nitidez "Suave"). Os dois podem ser trocados em Configurações.
 - Nítido: ampliação com pixels mais definidos.
-- Pixel perfeito: múltiplo inteiro do tamanho original (256x224 no SNES, 320x224 no Mega Drive), centralizado, com barras pretas nas sobras. Ignora a proporção escolhida.
+- Escala inteira: a altura da imagem vira múltiplo de 224 (altura original do jogo), centralizada, com barras pretas nas sobras. Ignora a proporção escolhida.
 - Scanlines: linhas escuras desenhadas pelo app, uma por linha original do jogo, em 3 intensidades.
 
 ## Pasta dos jogos
@@ -30,14 +30,15 @@ Por padrão: `Android/data/com.gamestation.app/files/games/`. Em Configurações
 - Controles USB/Bluetooth, até 2 jogadores
 - Busca automática de capa e descrição (botão "Atualizar capas" no topo para repetir)
 - Tela de abertura com logo animado e som de boot; sons ao navegar e confirmar
-- Configurações: filtro de imagem (CRT/LCD), nitidez (suave, nítido, pixel perfeito), proporção (tela cheia, original, 4:3, 16:9), scanlines ajustáveis, sons, layout dos botões (estilo Nintendo) e escolha da pasta dos jogos
+- Ícone adaptativo e novo banner para a tela inicial da Android TV
+- Configurações: filtro de imagem (CRT/LCD), nitidez (suave, nítido, escala inteira), proporção (tela cheia, original, 4:3, 16:9), scanlines ajustáveis, sons, layout dos botões (estilo Nintendo) e escolha da pasta dos jogos
+- Controles na tela (joystick e botões) para jogar no celular: opção em Configurações, desligada por padrão
 - Menu de pausa (botão Voltar, Menu ou Home do controle): continuar, salvar, carregar, sair
 - Salvamento automático ao sair e salvamento da bateria (SRAM)
 
 ## Próximos passos
 1. Mapeamento livre de botões (hoje há só a troca estilo Nintendo)
-2. Ícone e banner definitivos para a tela inicial da TV
-3. Mais filtros de imagem e tela cheia com proporção ajustável
+2. Mais filtros de imagem e tela cheia com proporção ajustável
 
 ## Compilar pelo GitHub
 A cada push, o GitHub Actions compila o app. Para baixar o APK:

@@ -1,6 +1,8 @@
 package com.gamestation.app
 
 import android.os.Bundle
+import android.os.Build
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -34,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.data.Settings
 import com.gamestation.app.ui.GameStationTheme
+import com.gamestation.app.ui.TouchControls
 import com.gamestation.app.ui.GsRed
 import com.swordfish.libretrodroid.GLRetroView
 import com.swordfish.libretrodroid.GLRetroViewData
@@ -53,8 +56,14 @@ class EmulatorActivity : ComponentActivity() {
     private lateinit var retroView: GLRetroView
     private lateinit var gameName: String
     private var menuOpen by mutableStateOf(false)
-    private var baseWidth = 256
     private var perfectScale = 0
+    private var isGenesis = false
+    private val held = mutableSetOf<Int>()
+    private var boxW = 0
+    private var boxH = 0
+    private var bufW = 0
+    private var bufH = 0
+    private var fixedBuffer = false
 
     private val statesDir by lazy { File(filesDir, "estados").apply { mkdirs() } }
     private val savesDir by lazy { File(filesDir, "saves").apply { mkdirs() } }
@@ -69,15 +78,19 @@ class EmulatorActivity : ComponentActivity() {
         if (romPath == null || coreLib == null) { finish(); return }
         gameName = File(romPath).nameWithoutExtension
         Settings.init(this)
-        baseWidth = if (coreLib.contains("genesis")) 320 else 256
-        perfectScale = if (Settings.sharpness == 2) {
-            val m = resources.displayMetrics
-            maxOf(1, minOf(m.heightPixels / 224, m.widthPixels / baseWidth))
-        } else 0
+        isGenesis = coreLib.contains("genesis")
+        computeLayout()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
 
         val data = GLRetroViewData(this).apply {
             coreFilePath = coreLib
@@ -90,7 +103,7 @@ class EmulatorActivity : ComponentActivity() {
         }
         retroView = GLRetroView(this, data)
         lifecycle.addObserver(retroView)
-        applyAspect()
+        if (fixedBuffer) retroView.holder.setFixedSize(bufW, bufH)
 
         val root = FrameLayout(this)
         val match = ViewGroup.LayoutParams.MATCH_PARENT
@@ -99,6 +112,13 @@ class EmulatorActivity : ComponentActivity() {
             setContent {
                 GameStationTheme {
                     ScanlineOverlay(Settings.scanlines, perfectScale)
+                    if (Settings.touchControls && !menuOpen) {
+                        TouchControls(
+                            isGenesis = isGenesis,
+                            onKey = { code, pressed -> touchKey(code, pressed) },
+                            onMenu = { setMenu(true) }
+                        )
+                    }
                     if (menuOpen) {
                         PauseMenu(
                             onResume = { setMenu(false) },
@@ -117,7 +137,6 @@ class EmulatorActivity : ComponentActivity() {
             retroView.getGLRetroEvents()
                 .filterIsInstance<GLRetroView.GLRetroEvents.FrameRendered>()
                 .first()
-            applyAspect()
             if (autoState.exists()) runCatching { retroView.unserializeState(autoState.readBytes()) }
         }
     }
@@ -145,27 +164,45 @@ class EmulatorActivity : ComponentActivity() {
         Class.forName("com.swordfish.libretrodroid.ShaderConfig\$Sharp").getField("INSTANCE").get(null) as ShaderConfig
     }.getOrNull()
 
-    /** Pixel perfeito: a imagem ocupa um múltiplo inteiro do tamanho original, centralizada. */
-    private fun gameLayoutParams(): FrameLayout.LayoutParams {
-        val match = ViewGroup.LayoutParams.MATCH_PARENT
-        if (perfectScale <= 0) return FrameLayout.LayoutParams(match, match)
-        return FrameLayout.LayoutParams(baseWidth * perfectScale, 224 * perfectScale, Gravity.CENTER)
+    /**
+     * Calcula o tamanho da imagem na tela. A biblioteca sempre mantém a proporção do jogo dentro da
+     * própria imagem; para esticar até a tela cheia, o app desenha numa imagem fixa 4:3 e deixa o
+     * Android ampliar essa imagem até o tamanho da tela.
+     */
+    private fun computeLayout() {
+        val dm = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        windowManager.defaultDisplay.getRealMetrics(dm)
+        val screenW = maxOf(dm.widthPixels, dm.heightPixels)
+        val screenH = minOf(dm.widthPixels, dm.heightPixels)
+        val gameAspect = 4f / 3f
+
+        fun fit(ratio: Float) {
+            val w = minOf(screenW.toFloat(), screenH * ratio)
+            boxW = w.toInt(); boxH = (w / ratio).toInt()
+        }
+
+        perfectScale = 0
+        fixedBuffer = true
+        when {
+            Settings.sharpness == 2 -> {
+                val k = maxOf(1, minOf(screenH / 224, (screenW / (224 * gameAspect)).toInt()))
+                perfectScale = k
+                boxH = 224 * k
+                boxW = (boxH * gameAspect).toInt()
+                bufW = boxW; bufH = boxH
+                return
+            }
+            Settings.aspect == 0 -> { boxW = screenW; boxH = screenH }
+            Settings.aspect == 1 -> { boxW = screenW; boxH = screenH; fixedBuffer = false }
+            Settings.aspect == 2 -> fit(4f / 3f)
+            else -> fit(16f / 9f)
+        }
+        bufW = 1024; bufH = 768
     }
 
-    /** Proporção da imagem: tela cheia (padrão), original, 4:3 ou 16:9. Usa reflexão para não quebrar se a biblioteca mudar. */
-    private fun applyAspect() {
-        val ratio = if (perfectScale > 0) baseWidth / 224f else when (Settings.aspect) {
-            0 -> resources.displayMetrics.let { it.widthPixels.toFloat() / it.heightPixels }
-            2 -> 4f / 3f
-            3 -> 16f / 9f
-            else -> return
-        }
-        runCatching {
-            retroView.javaClass
-                .getMethod("setViewportAspectRatio", Float::class.javaPrimitiveType)
-                .invoke(retroView, ratio)
-        }
-    }
+    private fun gameLayoutParams(): FrameLayout.LayoutParams =
+        FrameLayout.LayoutParams(boxW, boxH, Gravity.CENTER)
 
     /** Layout estilo Nintendo: troca A↔B e X↔Y. */
     private fun remap(code: Int): Int {
@@ -212,8 +249,24 @@ class EmulatorActivity : ComponentActivity() {
 
     // ---------- Menu de pausa e salvamentos ----------
 
+    /** Teclas enviadas pelos controles na tela (porta 0). */
+    private fun touchKey(code: Int, pressed: Boolean) {
+        if (menuOpen) return
+        if (pressed) {
+            if (held.add(code)) retroView.sendKeyEvent(KeyEvent.ACTION_DOWN, code, 0)
+        } else if (held.remove(code)) {
+            retroView.sendKeyEvent(KeyEvent.ACTION_UP, code, 0)
+        }
+    }
+
+    private fun releaseTouchKeys() {
+        held.toList().forEach { retroView.sendKeyEvent(KeyEvent.ACTION_UP, it, 0) }
+        held.clear()
+    }
+
     private fun setMenu(open: Boolean) {
         menuOpen = open
+        if (open) releaseTouchKeys()
         retroView.frameSpeed = if (open) 0 else 1
         retroView.audioEnabled = !open
     }
@@ -242,6 +295,7 @@ class EmulatorActivity : ComponentActivity() {
     private fun exitGame() { persist(); finish() }
 
     override fun onPause() {
+        releaseTouchKeys()
         persist()
         super.onPause()
     }
