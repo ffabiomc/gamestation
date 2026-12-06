@@ -5,7 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val GsBlack = Color(0xFF0A0A0A)
+val GsBlack = Color(0xFF0B0D12)
 val GsRed = Color(0xFFE24B4A)
 val GsGrayText = Color(0xFFB8B8B8)
 

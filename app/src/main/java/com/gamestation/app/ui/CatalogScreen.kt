@@ -112,11 +112,7 @@ fun CatalogScreen(
             Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                "GAMESTATION",
-                color = GsRed, fontSize = 20.sp, fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f)
-            )
+            GameStationWordmark(20.sp, Modifier.weight(1f))
             if (status.isNotBlank()) {
                 Text(status, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
             }

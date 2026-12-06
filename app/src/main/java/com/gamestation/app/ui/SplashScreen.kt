@@ -4,13 +4,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gamestation.app.audio.SoundFx
@@ -35,9 +32,8 @@ fun SplashScreen(onDone: () -> Unit) {
 
     Box(Modifier.fillMaxSize().background(GsBlack), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                "GAMESTATION",
-                color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Medium, letterSpacing = 8.sp,
+            GameStationWordmark(
+                fontSize = 44.sp,
                 modifier = Modifier.graphicsLayer {
                     this.alpha = alpha.value
                     scaleX = scale.value
@@ -45,7 +41,7 @@ fun SplashScreen(onDone: () -> Unit) {
                 }
             )
             Spacer(Modifier.height(14.dp))
-            Box(Modifier.height(3.dp).fillMaxWidth(0.02f + 0.28f * line.value).background(GsRed))
+            Box(Modifier.height(3.dp).fillMaxWidth(0.02f + 0.28f * line.value).background(BrandCyan))
         }
     }
 }
