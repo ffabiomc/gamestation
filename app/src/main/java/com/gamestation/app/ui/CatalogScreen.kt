@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -118,22 +120,28 @@ fun CatalogScreen(
             if (status.isNotBlank()) {
                 Text(status, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
             }
-            HeaderAction(
-                Modifier.focusRequester(menuFocus).semantics { contentDescription = "Buscar" },
-                onClick = { searching = !searching; if (!searching) query = "" }
-            ) {
-                Canvas(Modifier.size(18.dp)) {
-                    val center = Offset(size.width * 0.42f, size.height * 0.42f)
-                    val stroke = 1.7.dp.toPx()
-                    drawCircle(Color.White, size.minDimension * 0.30f, center, style = Stroke(stroke))
-                    drawLine(Color.White, Offset(size.width * 0.64f, size.height * 0.64f),
-                        Offset(size.width * 0.91f, size.height * 0.91f), stroke, StrokeCap.Round)
-                }
+            HeaderIcon("Buscar", Modifier.focusRequester(menuFocus), onClick = {
+                searching = !searching
+                if (!searching) query = ""
+            }) {
+                val center = Offset(size.width * 0.42f, size.height * 0.42f)
+                val stroke = 1.7.dp.toPx()
+                drawCircle(Color.White, size.minDimension * 0.30f, center, style = Stroke(stroke))
+                drawLine(Color.White, Offset(size.width * 0.64f, size.height * 0.64f),
+                    Offset(size.width * 0.91f, size.height * 0.91f), stroke, StrokeCap.Round)
             }
             Spacer(Modifier.width(8.dp))
-            HeaderButton("Adicionar jogos", onClick = onAdd)
+            HeaderIcon("Adicionar jogos", onClick = onAdd) {
+                val stroke = 1.8.dp.toPx()
+                drawLine(Color.White, Offset(size.width * 0.16f, center.y), Offset(size.width * 0.84f, center.y),
+                    stroke, StrokeCap.Round)
+                drawLine(Color.White, Offset(center.x, size.height * 0.16f), Offset(center.x, size.height * 0.84f),
+                    stroke, StrokeCap.Round)
+            }
             Spacer(Modifier.width(8.dp))
-            HeaderButton("Configurações", onClick = onSettings)
+            HeaderIcon("Configurações", onClick = onSettings) {
+                drawSettingsGear()
+            }
         }
 
         if (searching) {
@@ -326,6 +334,34 @@ private fun HeaderButton(label: String, modifier: Modifier = Modifier, onClick: 
 }
 
 @Composable
+private fun HeaderIcon(
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    drawIcon: DrawScope.() -> Unit
+) {
+    HeaderAction(modifier.size(46.dp).semantics { contentDescription = label }, onClick) {
+        Canvas(Modifier.size(20.dp), onDraw = drawIcon)
+    }
+}
+
+private fun DrawScope.drawSettingsGear() {
+    val path = Path()
+    val segmentsPerTooth = 4
+    val segments = 8 * segmentsPerTooth
+    for (point in 0 until segments) {
+        val angle = (point - 0.5) * 2.0 * Math.PI / segments
+        val radius = size.minDimension * if (point % segmentsPerTooth in 1..2) 0.46f else 0.36f
+        val x = center.x + radius * kotlin.math.cos(angle).toFloat()
+        val y = center.y + radius * kotlin.math.sin(angle).toFloat()
+        if (point == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path, Color.White)
+    drawCircle(GsBlack, size.minDimension * 0.19f)
+}
+
+@Composable
 private fun HeaderAction(modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) {
     var isFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(4.dp)
@@ -335,7 +371,8 @@ private fun HeaderAction(modifier: Modifier, onClick: () -> Unit, content: @Comp
             .border(if (isFocused) 2.dp else 1.dp, if (isFocused) Color.White else Color(0xFF444444), shape)
             .onFocusChanged { isFocused = it.isFocused }
             .clickable(role = Role.Button) { SoundFx.select(); onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
         content()
     }
