@@ -104,11 +104,15 @@ class OnlineCatalog(private val context: Context) {
             if (!validPath(path)) return@mapNotNull null
             val name = path.substringAfterLast('/').substringBeforeLast('.')
             val url = base + path.split('/').joinToString("/") { Uri.encode(it) }
+            val artwork = item.optJSONArray("nomes_arte")
+            val artworkNames = artwork?.let { names ->
+                (0 until minOf(names.length(), 3)).mapNotNull { names.optString(it).takeIf { name -> name.isNotBlank() } }
+            }.orEmpty()
             Game(
                 item.optString("titulo").ifBlank { name }, GameConsole.SNES,
                 url, name, path.substringAfterLast('.').lowercase(), false,
                 item.optString("capa").takeIf { it.startsWith("https://") },
-                item.optString("descricao"), url
+                item.optString("descricao"), url, artworkNames
             )
         }.distinctBy { it.romPath }
     }
@@ -118,8 +122,18 @@ class OnlineCatalog(private val context: Context) {
             path.split('/').all { it.isNotBlank() && it != "." && it != ".." } &&
             '\\' !in path && path.none { it.isISOControl() }
 
-    private fun merge(old: List<Game>, new: List<Game>): List<Game> =
-        (old.associateBy { it.romPath } + new.associateBy { it.romPath }).values.sortedBy { it.title }
+    private fun merge(old: List<Game>, new: List<Game>): List<Game> {
+        val entries = old.associateBy { it.romPath }.toMutableMap()
+        for (game in new) {
+            val previous = entries[game.romPath]
+            entries[game.romPath] = game.copy(
+                coverPath = game.coverPath ?: previous?.coverPath,
+                description = game.description.ifBlank { previous?.description.orEmpty() },
+                artworkNames = game.artworkNames.ifEmpty { previous?.artworkNames.orEmpty() }
+            )
+        }
+        return entries.values.sortedBy { it.title }
+    }
 
     private fun <T> request(url: String, read: (InputStream, Long) -> T): T {
         val connection = URL(url).openConnection() as HttpsURLConnection

@@ -27,9 +27,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import android.net.Uri
+import androidx.compose.foundation.Image
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
 import com.gamestation.app.audio.SoundFx
 import com.gamestation.app.data.Game
+import com.gamestation.app.data.GameConsole
 import java.io.File
 
 @Composable
@@ -70,7 +76,7 @@ fun CatalogScreen(
         searching = false
     }
 
-    Column(Modifier.fillMaxSize().background(GsBlack)) {
+    Column(Modifier.fillMaxSize().background(GsBlack).safeDrawingPadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -107,8 +113,6 @@ fun CatalogScreen(
             return@Column
         }
 
-        if (!searching) Hero(focused, Modifier.weight(0.36f), onPlay, onFavorite, focused?.romPath in favorites, isDownloaded)
-
         val sections = if (searching) listOf("Resultados" to filtered) else listOf(
             "Continuar jogando" to recent.mapNotNull { path -> games.firstOrNull { it.romPath == path } },
             "Favoritos" to games.filter { it.romPath in favorites },
@@ -118,6 +122,12 @@ fun CatalogScreen(
         ).filter { it.second.isNotEmpty() }
 
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (!searching) {
+                item(key = "destaque") {
+                    Hero(focused, Modifier.padding(vertical = 12.dp), onPlay, onFavorite,
+                        focused?.romPath in favorites, isDownloaded)
+                }
+            }
             items(sections, key = { it.first }) { (label, list) ->
                 Text(
                     label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
@@ -166,9 +176,31 @@ private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
     val scale by animateFloatAsState(if (isFocused) 1.08f else 1f, label = "scale")
     val shape = RoundedCornerShape(6.dp)
 
+    val artwork = remember(game.coverPath, game.artworkNames, game.name) { artworkSources(game) }
+    var artworkIndex by remember(artwork) { mutableIntStateOf(0) }
+    val source = artwork.getOrNull(artworkIndex)
+    val context = LocalContext.current
+    val painter = key(source) {
+        rememberAsyncImagePainter(
+            remember(context, source) {
+                ImageRequest.Builder(context).data(source).size(512).crossfade(false).build()
+            }
+        )
+    }
+    val imageState = painter.state
+    LaunchedEffect(source, imageState) {
+        if (source != null && imageState is AsyncImagePainter.State.Error) artworkIndex++
+    }
+    val dimensions = (imageState as? AsyncImagePainter.State.Success)?.painter?.intrinsicSize
+    val ratio = dimensions?.let { size ->
+        (size.width / size.height).takeIf { it.isFinite() && it > 0f }
+    }
+    val placeholderRatio = if (game.console == GameConsole.SNES) 7f / 5f else 3f / 4f
+
     Box(
         Modifier
-            .width(130.dp).aspectRatio(3f / 4f)
+            .height(124.dp)
+            .width(124.dp * (ratio ?: placeholderRatio))
             .scale(scale)
             .clip(shape)
             .border(if (isFocused) 3.dp else 0.dp, Color.White, shape)
@@ -177,15 +209,29 @@ private fun GameCard(game: Game, onFocus: () -> Unit, onClick: () -> Unit) {
             .clickable { SoundFx.select(); onClick() },
         contentAlignment = Alignment.Center
     ) {
-        if (game.coverPath != null) {
-            AsyncImage(if (game.coverPath.startsWith("https://")) game.coverPath else File(game.coverPath), game.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        if (imageState is AsyncImagePainter.State.Success) {
+            Image(painter, game.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
-            Text(
-                game.title, color = GsGrayText, fontSize = 12.sp,
-                modifier = Modifier.padding(10.dp)
-            )
+            Text(game.title, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
         }
     }
+}
+
+private fun artworkSources(game: Game): List<Any> {
+    val repo = when (game.console) {
+        GameConsole.SNES -> "Nintendo_-_Super_Nintendo_Entertainment_System"
+        GameConsole.MEGA_DRIVE -> "Sega_-_Mega_Drive_-_Genesis"
+    }
+    val base = "https://raw.githubusercontent.com/libretro-thumbnails/$repo/master"
+    val names = game.artworkNames.ifEmpty { listOf(game.name) }
+    val files = names.map { name ->
+        Uri.encode(name.map { if (it in "&*/:`<>?\\|") '_' else it }.joinToString("")) + ".png"
+    }
+    return buildList {
+        game.coverPath?.let { add(if (it.startsWith("https://")) it else File(it)) }
+        files.forEach { add("$base/Named_Boxarts/$it") }
+        files.forEach { add("$base/Named_Titles/$it") }
+    }.distinct()
 }
 
 @Composable

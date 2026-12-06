@@ -16,5 +16,6 @@ data class Game(
     val isDocument: Boolean,
     val coverPath: String?,
     val description: String,
-    val downloadUrl: String? = null
+    val downloadUrl: String? = null,
+    val artworkNames: List<String> = emptyList()
 )
