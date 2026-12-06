@@ -23,6 +23,8 @@ import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -54,6 +56,11 @@ class MainActivity : ComponentActivity() {
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var recent by mutableStateOf<List<String>>(emptyList())
     private var showImport by mutableStateOf(false)
+    private var confirmOffline by mutableStateOf(false)
+    private var bulkRunning by mutableStateOf(false)
+    private var bulkStatus by mutableStateOf("")
+    private var bulkDownload: Job? = null
+    private var downloadedPaths by mutableStateOf<Set<String>>(emptySet())
     private var pendingGame by mutableStateOf<Game?>(null)
     private var busy by mutableStateOf(false)
     private var downloadError by mutableStateOf("")
@@ -109,7 +116,10 @@ class MainActivity : ComponentActivity() {
                         folderSet = folderSet,
                         onPickFolder = { openFolderPicker() },
                         onClearFolder = { clearFolder() },
-                        onBack = { showSettings = false }
+                        onBack = { showSettings = false },
+                        offlineStatus = bulkStatus.ifBlank { "Opcional • baixa os jogos do site para jogar sem internet" },
+                        offlineDownloading = bulkRunning,
+                        onOfflineCatalog = { requestOfflineCatalog() }
                     )
                     else -> CatalogScreen(
                         games = games + onlineGames,
@@ -117,7 +127,7 @@ class MainActivity : ComponentActivity() {
                         status = status,
                         favorites = favorites,
                         recent = recent,
-                        isDownloaded = { online.isDownloaded(it) },
+                        isDownloaded = { it.romPath in downloadedPaths },
                         onAdd = { if (!busy) showImport = true },
                         onFavorite = { toggleFavorite(it) },
                         onSettings = { showSettings = true },
@@ -148,6 +158,27 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.gamepadConfirm { if (!busy) toggleFavorite(game) }) {
                                 Text(if (game.romPath in favorites) "Desfavoritar" else "Favoritar")
                             }
+                        }
+                    )
+                }
+                if (confirmOffline) {
+                    val focus = remember { FocusRequester() }
+                    AlertDialog(
+                        onDismissRequest = { confirmOffline = false },
+                        title = { Text("Baixar todo o catálogo?") },
+                        text = { Text("O GameStation vai baixar os jogos do site que faltam neste aparelho. " +
+                            "Isso usa internet e armazenamento. Você pode cancelar e continuar depois.") },
+                        confirmButton = {
+                            TextButton(onClick = ::startOfflineCatalog, modifier = Modifier.gamepadConfirm(::startOfflineCatalog)) {
+                                Text("Baixar")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = { confirmOffline = false },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { confirmOffline = false }
+                            ) { Text("Cancelar") }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
                         }
                     )
                 }
@@ -190,13 +221,87 @@ class MainActivity : ComponentActivity() {
     private fun refreshCatalog() {
         if (catalogRefresh?.isActive == true) return
         catalogRefresh = lifecycleScope.launch {
-            onlineGames = withContext(Dispatchers.IO) { online.load() }
+            showCatalog(withContext(Dispatchers.IO) { online.load() })
             try {
-                onlineGames = withContext(Dispatchers.IO) { online.refresh() }
+                showCatalog(withContext(Dispatchers.IO) { online.refresh() })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 // The last available catalog remains usable offline.
+            }
+        }
+    }
+
+    private suspend fun showCatalog(catalog: List<Game>) {
+        val available = withContext(Dispatchers.IO) {
+            catalog.filter(online::isDownloaded).map { it.romPath }
+        }
+        downloadedPaths = downloadedPaths + available
+        onlineGames = catalog
+    }
+
+    private fun requestOfflineCatalog() {
+        if (bulkRunning) {
+            bulkDownload?.cancel()
+            bulkStatus = "Cancelando…"
+            return
+        }
+        if (busy) return
+        if (onlineGames.isEmpty()) {
+            bulkStatus = "O catálogo ainda está carregando"
+            return
+        }
+        confirmOffline = true
+    }
+
+    private fun startOfflineCatalog() {
+        confirmOffline = false
+        if (busy || bulkRunning) return
+        val catalog = onlineGames
+        var completed = 0
+        var failed = 0
+        busy = true
+        bulkRunning = true
+        bulkStatus = "Verificando jogos já baixados…"
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        bulkDownload = lifecycleScope.launch {
+            try {
+                val pending = withContext(Dispatchers.IO) { catalog.filterNot(online::isDownloaded) }
+                completed = catalog.size - pending.size
+                var consecutiveNetworkFailures = 0
+                for (game in pending) {
+                    ensureActive()
+                    bulkStatus = "$completed/${catalog.size} disponíveis • ${game.title}"
+                    try {
+                        withContext(Dispatchers.IO) {
+                            online.download(game, checkActive = { ensureActive() }) {}
+                        }
+                        completed++
+                        consecutiveNetworkFailures = 0
+                        downloadedPaths = downloadedPaths + game.romPath
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failed++
+                        consecutiveNetworkFailures = when (e) {
+                            is java.net.UnknownHostException, is java.net.SocketTimeoutException,
+                            is java.net.ConnectException, is java.net.NoRouteToHostException -> consecutiveNetworkFailures + 1
+                            else -> 0
+                        }
+                        if (consecutiveNetworkFailures >= 3) {
+                            bulkStatus = "$completed/${catalog.size} disponíveis • Conexão interrompida. Toque para continuar."
+                            return@launch
+                        }
+                    }
+                }
+                bulkStatus = if (failed == 0) "$completed/${catalog.size} jogos disponíveis offline"
+                    else "$completed/${catalog.size} jogos disponíveis • $failed falharam. Toque para tentar novamente."
+            } catch (_: CancellationException) {
+                bulkStatus = "Download cancelado • $completed jogos disponíveis offline"
+            } finally {
+                bulkRunning = false
+                busy = false
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
     }
@@ -304,6 +409,7 @@ class MainActivity : ComponentActivity() {
                         else -> game.romPath
                     }
                 } ?: error("Arquivo indisponível")
+                if (game.downloadUrl != null) downloadedPaths = downloadedPaths + game.romPath
                 recent = (listOf(game.romPath) + recent.filterNot { it == game.romPath }).take(24)
                 preferences.edit().putString("recent", recent.joinToString("\n")).apply()
                 pendingGame = null

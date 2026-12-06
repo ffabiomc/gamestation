@@ -52,6 +52,7 @@ fun CatalogScreen(
     onPlay: (Game) -> Unit
 ) {
     var focusedPath by remember { mutableStateOf<String?>(null) }
+    var selectedGenre by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val menuFocus = remember { FocusRequester() }
@@ -70,10 +71,15 @@ fun CatalogScreen(
             menuFocus.requestFocus()
         }
     }
-    BackHandler(searching) {
-        keyboard?.hide()
-        query = ""
-        searching = false
+    BackHandler(searching || selectedGenre != null) {
+        if (searching) {
+            keyboard?.hide()
+            query = ""
+            searching = false
+        } else {
+            selectedGenre = null
+            menuFocus.requestFocus()
+        }
     }
 
     Column(Modifier.fillMaxSize().background(GsBlack).safeDrawingPadding()) {
@@ -113,31 +119,52 @@ fun CatalogScreen(
             return@Column
         }
 
-        val sections = if (searching) listOf("Resultados" to filtered) else listOf(
-            "Continuar jogando" to recent.mapNotNull { path -> games.firstOrNull { it.romPath == path } },
-            "Favoritos" to games.filter { it.romPath in favorites },
-            "Baixados" to games.filter { it.downloadUrl != null && isDownloaded(it) },
-            "Meus jogos" to games.filter { it.downloadUrl == null },
-            "Todos os jogos" to games
-        ).filter { it.second.isNotEmpty() }
+        val genres = remember(games) {
+            games.filter { it.genre != null }.groupBy { requireNotNull(it.genre) }.toSortedMap()
+        }
+        val category = selectedGenre
+        val sections = when {
+            searching -> listOf("Resultados" to filtered)
+            category != null -> listOf(category to genres[category].orEmpty())
+            else -> listOf(
+                "Continuar jogando" to recent.mapNotNull { path -> games.firstOrNull { it.romPath == path } },
+                "Favoritos" to games.filter { it.romPath in favorites },
+                "Baixados" to games.filter { it.downloadUrl != null && isDownloaded(it) },
+                "Meus jogos" to games.filter { it.downloadUrl == null }
+            ) + genres.toList() + ("Todos os jogos" to games)
+        }.filter { it.second.isNotEmpty() }
 
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
-            if (!searching) {
+        val rowState = key(selectedGenre, searching) { androidx.compose.foundation.lazy.rememberLazyListState() }
+        LazyColumn(Modifier.weight(1f), state = rowState, contentPadding = PaddingValues(bottom = 24.dp)) {
+            if (!searching && selectedGenre == null) {
                 item(key = "destaque") {
                     Hero(focused, Modifier.padding(vertical = 12.dp), onPlay, onFavorite,
                         focused?.romPath in favorites, isDownloaded)
                 }
             }
             items(sections, key = { it.first }) { (label, list) ->
-                Text(
-                    label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(start = 48.dp, top = 8.dp, bottom = 8.dp)
-                )
+                val preview = !searching && selectedGenre == null && label in genres && list.size > 12
+                Row(
+                    modifier = Modifier.padding(start = 48.dp, top = 8.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(label, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    if (preview) HeaderButton("Ver todos") { selectedGenre = label }
+                    if (category != null && !searching) {
+                        val categoryFocus = remember { FocusRequester() }
+                        HeaderButton("Voltar", Modifier.focusRequester(categoryFocus)) {
+                            selectedGenre = null
+                            menuFocus.requestFocus()
+                        }
+                        LaunchedEffect(category) { categoryFocus.requestFocus() }
+                    }
+                }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(list, key = { it.romPath }) { game ->
+                    items(if (preview) list.take(12) else list, key = { it.romPath }) { game ->
                         GameCard(game, onFocus = { focusedPath = game.romPath }, onClick = { onPlay(game) })
                     }
                 }

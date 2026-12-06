@@ -34,7 +34,10 @@ fun SettingsScreen(
     onClearFolder: () -> Unit,
     onBack: () -> Unit,
     inGame: Boolean = false,
-    onChanged: () -> Unit = {}
+    onChanged: () -> Unit = {},
+    offlineStatus: String = "",
+    offlineDownloading: Boolean = false,
+    onOfflineCatalog: (() -> Unit)? = null
 ) {
     var filter by remember { mutableStateOf(Settings.filter) }
     var sharp by remember { mutableStateOf(Settings.sharpness) }
@@ -97,6 +100,13 @@ fun SettingsScreen(
             }
 
             if (!inGame) {
+                if (onOfflineCatalog != null) {
+                    SettingRow(
+                        if (offlineDownloading) "Cancelar download do catálogo" else "Baixar todo o catálogo",
+                        offlineStatus,
+                        onClick = onOfflineCatalog
+                    )
+                }
                 SettingRow(
                     "Pasta dos jogos",
                     if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)"
@@ -110,7 +120,7 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 0.13", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 0.14", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }

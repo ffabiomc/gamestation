@@ -53,7 +53,8 @@ class OnlineCatalog(private val context: Context) {
 
     fun isDownloaded(game: Game): Boolean = fileFor(game).isFile
 
-    fun download(game: Game, onProgress: (Int?) -> Unit): String {
+    fun download(game: Game, checkActive: () -> Unit = {}, onProgress: (Int?) -> Unit): String {
+        checkActive()
         val target = fileFor(game)
         if (target.isFile) return target.absolutePath
         check(directory.isDirectory || directory.mkdirs())
@@ -67,6 +68,7 @@ class OnlineCatalog(private val context: Context) {
                     var total = 0L
                     var lastProgress = -1
                     while (true) {
+                        checkActive()
                         val count = input.read(buffer)
                         if (count == -1) break
                         total += count
@@ -83,6 +85,7 @@ class OnlineCatalog(private val context: Context) {
                     }
                 }
             }
+            checkActive()
             if (!temporary.renameTo(target)) throw IOException("Falha ao guardar o jogo")
             return target.absolutePath
         } finally {
@@ -112,7 +115,8 @@ class OnlineCatalog(private val context: Context) {
                 item.optString("titulo").ifBlank { name }, GameConsole.SNES,
                 url, name, path.substringAfterLast('.').lowercase(), false,
                 item.optString("capa").takeIf { it.startsWith("https://") },
-                item.optString("descricao"), url, artworkNames
+                item.optString("descricao"), url, artworkNames,
+                item.optString("genero").trim().takeIf { it.isNotEmpty() }
             )
         }.distinctBy { it.romPath }
     }
@@ -129,7 +133,8 @@ class OnlineCatalog(private val context: Context) {
             entries[game.romPath] = game.copy(
                 coverPath = game.coverPath ?: previous?.coverPath,
                 description = game.description.ifBlank { previous?.description.orEmpty() },
-                artworkNames = game.artworkNames.ifEmpty { previous?.artworkNames.orEmpty() }
+                artworkNames = game.artworkNames.ifEmpty { previous?.artworkNames.orEmpty() },
+                genre = game.genre ?: previous?.genre
             )
         }
         return entries.values.sortedBy { it.title }
