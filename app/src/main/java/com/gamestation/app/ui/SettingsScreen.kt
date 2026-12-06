@@ -38,6 +38,7 @@ fun SettingsScreen(
     offlineStatus: String = "",
     offlineDownloading: Boolean = false,
     onOfflineCatalog: (() -> Unit)? = null,
+    onControls: (() -> Unit)? = null,
     catalogUpdateStatus: String = "",
     onCheckCatalog: (() -> Unit)? = null,
     newGameCount: Int = 0,
@@ -107,6 +108,9 @@ fun SettingsScreen(
             }
 
             if (!inGame) {
+                if (onControls != null) {
+                    SettingRow("Controles", "Testar, atribuir jogadores e mapear", onClick = onControls)
+                }
                 if (onChoosePs1Bios != null) {
                     SettingRow("BIOS do PlayStation", ps1Bios ?: "Emulada • selecionar arquivo opcional",
                         onClick = onChoosePs1Bios)
@@ -140,14 +144,14 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 1.0.2", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 1.0.3", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun SettingRow(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+internal fun SettingRow(label: String, value: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(6.dp)
     Row(

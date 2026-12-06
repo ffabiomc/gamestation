@@ -77,3 +77,5 @@ Configurações → Verificar atualizações do catálogo consulta `https://fabi
 ### Abrir o menu pelo joystick
 
 Durante a partida, segure Start (Options em vários controles) ou Select por um segundo. Também é possível segurar L3 e R3 juntos. No menu, escolha Sair para o catálogo para voltar à biblioteca. Voltar no controle remoto continua disponível.
+
+Em Configurações → Controles, pressione os botões para ver o nome do controle e os comandos recebidos. Use Atribuir Jogador 1 ou 2 para reservar a posição de cada controle, ou Atribuição automática para voltar à ordem de uso. Escolha o console antes de mapear botões ou definir o atalho de pausa. Os perfis são salvos por controle e console. A zona morta também pode ser ajustada nesse menu.

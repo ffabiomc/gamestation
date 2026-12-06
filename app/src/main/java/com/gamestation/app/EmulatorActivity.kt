@@ -35,6 +35,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.data.Settings
+import com.gamestation.app.data.ControllerProfiles
+import com.gamestation.app.data.GameConsole
 import com.gamestation.app.ui.GameStationTheme
 import com.gamestation.app.ui.GamepadNavigation
 import com.gamestation.app.ui.navigationKey
@@ -67,6 +69,8 @@ class EmulatorActivity : ComponentActivity() {
     private var settingsVersion by mutableStateOf(0)
     private var perfectScale = 0
     private var isGenesis = false
+    private lateinit var controllerProfiles: ControllerProfiles
+    private lateinit var gameConsole: GameConsole
     private var isPsp = false
     private var isPs1 = false
     private val consoleSuffix get() = when {
@@ -97,6 +101,8 @@ class EmulatorActivity : ComponentActivity() {
         isGenesis = coreLib.contains("genesis")
         isPsp = coreLib.contains("ppsspp")
         isPs1 = coreLib.contains("pcsx_rearmed")
+        gameConsole = GameConsole.values().firstOrNull { it.coreLib == coreLib } ?: GameConsole.SNES
+        controllerProfiles = ControllerProfiles(this)
         computeLayout()
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -180,12 +186,15 @@ class EmulatorActivity : ComponentActivity() {
     private val dpadAxes = Array(2) { FloatArray(2) }
 
     private fun portOf(device: InputDevice?, active: Boolean): Int? {
-        if (device == null || !(device.supportsSource(InputDevice.SOURCE_GAMEPAD) ||
-                device.supportsSource(InputDevice.SOURCE_JOYSTICK) || device.controllerNumber > 0)) return 0
+        if (device == null || !ControllerProfiles.isController(device)) return 0
         val assigned = controllerPorts.indexOf(device.id)
         if (assigned >= 0) return assigned
         if (!active) return null
-        val free = controllerPorts.indexOfFirst { it < 0 || InputDevice.getDevice(it) == null }
+        val preferred = controllerProfiles.player(device)
+        val free = preferred ?: controllerPorts.indices.firstOrNull { port ->
+            val old = controllerPorts[port]
+            controllerProfiles.assigned(port) == null && (old < 0 || InputDevice.getDevice(old) == null)
+        } ?: return null
         if (free < 0) return null
         releasePort(free)
         controllerPorts[free] = device.id
@@ -352,7 +361,14 @@ class EmulatorActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::retroView.isInitialized) return super.dispatchKeyEvent(event)
-        val gameplayButton = gameButton(event.keyCode)
+        val mapped = controllerProfiles.mapping(event.device, gameConsole, event.keyCode)
+        if (mapped == ControllerProfiles.PAUSE) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                if (inSettings) inSettings = false else setMenu(!menuOpen)
+            }
+            return true
+        }
+        val gameplayButton = mapped ?: gameButton(event.keyCode)
         if ((gameplayButton == KeyEvent.KEYCODE_BUTTON_START || gameplayButton == KeyEvent.KEYCODE_BUTTON_SELECT) &&
             handlePauseHold(event, gameplayButton)) return true
         val uiEvent = if (menuOpen) navigationKey(event) else event
@@ -364,16 +380,17 @@ class EmulatorActivity : ComponentActivity() {
             return true
         }
         if (menuOpen) return super.dispatchKeyEvent(uiEvent)
-        val directions = when (key) {
+        val directionKey = mapped ?: key
+        val directions = when (directionKey) {
             KeyEvent.KEYCODE_DPAD_UP_LEFT -> listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_LEFT)
             KeyEvent.KEYCODE_DPAD_UP_RIGHT -> listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT)
             KeyEvent.KEYCODE_DPAD_DOWN_LEFT -> listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT)
             KeyEvent.KEYCODE_DPAD_DOWN_RIGHT -> listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT)
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> listOf(key)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> listOf(directionKey)
             else -> emptyList()
         }
-        val button = gameButton(key)
+        val button = gameplayButton
         if (directions.isEmpty() && !KeyEvent.isGamepadButton(button)) return super.dispatchKeyEvent(event)
         val pressed = event.action == KeyEvent.ACTION_DOWN
         if (!pressed && event.action != KeyEvent.ACTION_UP) return true
@@ -405,15 +422,17 @@ class EmulatorActivity : ComponentActivity() {
         val active = listOf(leftX, leftY, hatX, hatY).any { kotlin.math.abs(it) >= 0.5f }
         val port = portOf(event.device, active) ?: return true
         val classic = !isPsp && !isPs1
+        val deadZone = controllerProfiles.deadZone(event.device, gameConsole)
+        fun analog(value: Float) = if (kotlin.math.abs(value) < deadZone) 0f else value
         fun direction(hat: Float, stick: Float): Float {
             val value = if (hat != 0f) hat else if (classic) stick else 0f
-            return if (kotlin.math.abs(value) >= 0.5f) kotlin.math.sign(value) else 0f
+            return if (kotlin.math.abs(value) >= maxOf(deadZone, 0.35f)) kotlin.math.sign(value) else 0f
         }
         dpadAxes[port][0] = direction(hatX, leftX)
         dpadAxes[port][1] = direction(hatY, leftY)
         updateDpad(port)
-        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_LEFT, leftX, leftY, port)
-        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, rightX, rightY, port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_LEFT, analog(leftX), analog(leftY), port)
+        retroView.sendMotionEvent(GLRetroView.MOTION_SOURCE_ANALOG_RIGHT, analog(rightX), analog(rightY), port)
         return true
     }
 

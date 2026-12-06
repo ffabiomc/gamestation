@@ -18,6 +18,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.documentfile.provider.DocumentFile
 import com.gamestation.app.data.GameConsole
+import com.gamestation.app.data.ControllerProfiles
+import com.gamestation.app.ui.ControllerSetupState
+import com.gamestation.app.ui.ControllerSettings
 import com.gamestation.app.data.OnlineCatalog
 import com.gamestation.app.data.PspAssets
 import com.gamestation.app.data.Ps1Bios
@@ -85,6 +88,7 @@ class MainActivity : ComponentActivity() {
     private var status by mutableStateOf("")
     private var searching = false
     private var showSplash by mutableStateOf(true)
+    private var controllerSetup by mutableStateOf<ControllerSetupState?>(null)
     private var showSettings by mutableStateOf(false)
     private var folderSet by mutableStateOf(false)
 
@@ -157,10 +161,12 @@ class MainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean = super.dispatchKeyEvent(navigationKey(event))
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        controllerSetup?.onKey(event) == true || super.dispatchKeyEvent(navigationKey(event))
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean =
-        navigation.move(event, ::dispatchKeyEvent) || super.onGenericMotionEvent(event)
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
+        controllerSetup?.onMotion(event) == true || navigation.move(event, ::dispatchKeyEvent) ||
+            super.dispatchGenericMotionEvent(event)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -179,11 +185,15 @@ class MainActivity : ComponentActivity() {
             GameStationTheme {
                 when {
                     showSplash -> SplashScreen { showSplash = false }
+                    controllerSetup != null -> controllerSetup?.let { setup ->
+                        ControllerSettings(setup) { controllerSetup = null }
+                    }
                     showSettings -> SettingsScreen(
                         folderSet = folderSet,
                         onPickFolder = { openFolderPicker() },
                         onClearFolder = { clearFolder() },
                         onBack = { showSettings = false },
+                        onControls = { controllerSetup = ControllerSetupState(ControllerProfiles(this)) },
                         offlineStatus = bulkStatus.ifBlank { "Opcional • baixa os jogos do site para jogar sem internet" },
                         offlineDownloading = bulkRunning,
                         onOfflineCatalog = { requestOfflineCatalog() },
