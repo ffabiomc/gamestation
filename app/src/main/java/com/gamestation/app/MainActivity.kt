@@ -40,6 +40,7 @@ import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.audio.SoundFx
 import com.gamestation.app.data.Game
 import com.gamestation.app.data.GameRepository
+import com.gamestation.app.data.GameImporter
 import com.gamestation.app.data.MetadataScraper
 import com.gamestation.app.data.Settings
 import com.gamestation.app.ui.CatalogScreen
@@ -63,6 +64,8 @@ class MainActivity : ComponentActivity() {
     private var favorites by mutableStateOf<Set<String>>(emptySet())
     private var recent by mutableStateOf<List<String>>(emptyList())
     private var showImport by mutableStateOf(false)
+    private var importPlatform by mutableStateOf<GameConsole?>(null)
+    private var importMessage by mutableStateOf<String?>(null)
     private var confirmOffline by mutableStateOf(false)
     private var bulkRunning by mutableStateOf(false)
     private var bulkStatus by mutableStateOf("")
@@ -117,14 +120,37 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isEmpty() || busy) return@registerForActivityResult
+        val platform = importPlatform
+        if (uris.isEmpty() || busy || platform == null) return@registerForActivityResult
+        importPlatform = null
         busy = true
+        status = "Importando jogos de ${platform.label}…"
         lifecycleScope.launch {
-            val imported = withContext(Dispatchers.IO) { uris.count { importFile(it) } }
-            busy = false
-            reloadLocal(scrape = true)
-            Toast.makeText(this@MainActivity, "$imported de ${uris.size} jogos adicionados", Toast.LENGTH_SHORT).show()
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    GameImporter(this@MainActivity, repo.gamesDir).importGames(platform, uris)
+                }
+                if (result.errors.isNotEmpty()) {
+                    val details = result.errors.take(3).joinToString("\n")
+                    importMessage = "${result.added} jogos adicionados.\n\n$details"
+                } else {
+                    Toast.makeText(this@MainActivity, "${result.added} jogos adicionados", Toast.LENGTH_SHORT).show()
+                }
+                reloadLocal(scrape = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                importMessage = "Não foi possível importar os jogos. Verifique o armazenamento disponível."
+            } finally {
+                busy = false
+                status = ""
+            }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("import-platform", importPlatform?.name)
+        super.onSaveInstanceState(outState)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = super.dispatchKeyEvent(navigationKey(event))
@@ -134,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        importPlatform = savedInstanceState?.getString("import-platform")?.let { GameConsole.valueOf(it) }
         Settings.init(this)
         SoundFx.init()
         repo = GameRepository(this)
@@ -172,7 +199,7 @@ class MainActivity : ComponentActivity() {
                         recent = recent,
                         focusReturn = focusReturn,
                         isDownloaded = { it.romPath in downloadedPaths },
-                        onAdd = { if (!busy) showImport = true },
+                        onAdd = { if (!busy) { importPlatform = null; showImport = true } },
                         onFavorite = { toggleFavorite(it) },
                         onSettings = { showSettings = true },
                         onPlay = { if (!busy) { downloadError = ""; pendingGame = it } }
@@ -261,17 +288,59 @@ class MainActivity : ComponentActivity() {
                 }
                 if (showImport) {
                     val focus = remember { FocusRequester() }
+                    val platform = importPlatform
                     AlertDialog(
-                        onDismissRequest = { showImport = false },
-                        title = { Text("Adicionar jogos") },
-                        text = { Text("Selecione arquivos ou uma pasta do aparelho ou pendrive.") },
+                        onDismissRequest = { showImport = false; importPlatform = null },
+                        title = { Text(platform?.let { "Adicionar jogos de ${it.label}" } ?: "Qual é a plataforma?") },
+                        text = {
+                            if (platform == null) {
+                                androidx.compose.foundation.layout.Column {
+                                    GameConsole.values().forEachIndexed { index, console ->
+                                        val modifier = if (index == 0) Modifier.focusRequester(focus) else Modifier
+                                        TextButton(onClick = { importPlatform = console },
+                                            modifier = modifier.gamepadConfirm { importPlatform = console }) {
+                                            Text(console.label)
+                                        }
+                                    }
+                                }
+                                LaunchedEffect(Unit) { focus.requestFocus() }
+                            } else {
+                                Text(when (platform) {
+                                    GameConsole.PS1 -> "Selecione um CHD ou o CUE junto com seus BIN. Um BIN avulso pode ser importado como disco de faixa única."
+                                    else -> "Selecione os arquivos de ${platform.label} (${platform.extensions.joinToString { ".$it" }})."
+                                })
+                            }
+                        },
                         confirmButton = {
-                            TextButton(modifier = Modifier.focusRequester(focus).gamepadConfirm(::openFilePicker),
-                                onClick = ::openFilePicker) { Text("Arquivos") }
-                            LaunchedEffect(Unit) { focus.requestFocus() }
+                            if (platform != null) {
+                                val choose = remember { FocusRequester() }
+                                TextButton(onClick = ::openFilePicker,
+                                    modifier = Modifier.focusRequester(choose).gamepadConfirm(::openFilePicker)) { Text("Selecionar arquivos") }
+                                LaunchedEffect(platform) { choose.requestFocus() }
+                            }
                         },
                         dismissButton = {
-                            TextButton(modifier = Modifier.gamepadConfirm(::chooseFolder), onClick = ::chooseFolder) { Text("Pasta") }
+                            if (platform == null) {
+                                TextButton(modifier = Modifier.gamepadConfirm(::chooseFolder), onClick = ::chooseFolder) {
+                                    Text("Selecionar pasta")
+                                }
+                            } else {
+                                TextButton(onClick = { importPlatform = null },
+                                    modifier = Modifier.gamepadConfirm { importPlatform = null }) { Text("Voltar") }
+                            }
+                        }
+                    )
+                }
+                importMessage?.let { message ->
+                    val focus = remember { FocusRequester() }
+                    AlertDialog(
+                        onDismissRequest = { importMessage = null },
+                        title = { Text("Importação de jogos") },
+                        text = { Text(message) },
+                        confirmButton = {
+                            TextButton(onClick = { importMessage = null },
+                                modifier = Modifier.focusRequester(focus).gamepadConfirm { importMessage = null }) { Text("OK") }
+                            LaunchedEffect(Unit) { focus.requestFocus() }
                         }
                     )
                 }
@@ -444,24 +513,6 @@ class MainActivity : ComponentActivity() {
         preferences.edit().putStringSet("favorites", favorites).apply()
     }
 
-    private fun importFile(uri: Uri): Boolean = runCatching {
-        val name = DocumentFile.fromSingleUri(this, uri)?.name ?: return false
-        if (name != File(name).name || name.isBlank()) return false
-        val ext = name.substringAfterLast('.', "").lowercase()
-        if (GameConsole.values().none { ext in it.extensions }) return false
-        val directory = repo.gamesDir.apply { mkdirs() }
-        val target = File(directory, name)
-        if (target.exists()) return false
-        val temporary = File.createTempFile("import-", ".part", directory)
-        try {
-            val input = contentResolver.openInputStream(uri) ?: return false
-            input.use { source -> temporary.outputStream().use { source.copyTo(it) } }
-            temporary.length() > 0 && !target.exists() && temporary.renameTo(target)
-        } finally {
-            temporary.delete()
-        }
-    }.getOrDefault(false)
-
     private fun openBiosPicker() {
         if (busy) return
         try {
@@ -481,6 +532,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun chooseFolder() {
+        importPlatform = null
         showImport = false
         openFolderPicker()
     }

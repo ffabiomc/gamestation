@@ -30,11 +30,13 @@ object Ps1Disc {
         return tracks
     }
 
-    fun looksLikeCd(input: InputStream): Boolean = input.use {
+    fun looksLikeCd(input: InputStream): Boolean = rawSectorMode(input) != null
+
+    fun rawSectorMode(input: InputStream): Int? = input.use {
         val header = it.readNBytesCompat(16)
-        header.size == 16 && header[0] == 0.toByte() && header[11] == 0.toByte() &&
-            (1..10).all { index -> header[index] == 0xff.toByte() } &&
-            header[15].toInt() in 1..2
+        if (header.size != 16 || header[0] != 0.toByte() || header[11] != 0.toByte() ||
+            (1..10).any { index -> header[index] != 0xff.toByte() }) return@use null
+        header[15].toInt().takeIf { mode -> mode in 1..2 }
     }
 
     private fun InputStream.readNBytesCompat(limit: Int): ByteArray {

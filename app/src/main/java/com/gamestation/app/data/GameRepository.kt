@@ -36,7 +36,7 @@ class GameRepository(private val context: Context) {
             )
         }
 
-        val local = root.walkTopDown().maxDepth(16).filter { it.isFile }.groupBy { it.parentFile }
+        val local = root.walkTopDown().onEnter { !it.name.startsWith(".disc-import-") }.maxDepth(16).filter { it.isFile }.groupBy { it.parentFile }
             .values.flatMap { siblings ->
                 val tracks = siblings.filter { it.extension.equals("cue", true) }.flatMap { cue ->
                     runCatching { Ps1Disc.tracks(cue.inputStream()) }.getOrDefault(emptyList())
