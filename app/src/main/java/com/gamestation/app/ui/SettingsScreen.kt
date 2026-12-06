@@ -23,12 +23,18 @@ import androidx.compose.ui.unit.sp
 import com.gamestation.app.audio.SoundFx
 import com.gamestation.app.data.Settings
 
+/**
+ * Tela de configurações. Dentro do jogo (inGame = true) vira um painel à direita,
+ * sem a opção de pasta, e cada mudança é aplicada na hora (onChanged).
+ */
 @Composable
 fun SettingsScreen(
     folderSet: Boolean,
     onPickFolder: () -> Unit,
     onClearFolder: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    inGame: Boolean = false,
+    onChanged: () -> Unit = {}
 ) {
     var filter by remember { mutableStateOf(Settings.filter) }
     var sharp by remember { mutableStateOf(Settings.sharpness) }
@@ -41,59 +47,72 @@ fun SettingsScreen(
     LaunchedEffect(Unit) { first.requestFocus() }
     BackHandler(onBack = onBack)
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(GsBlack)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 48.dp, vertical = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Configurações", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Medium)
-        Spacer(Modifier.height(4.dp))
-
-        SettingRow(
-            "Filtro de imagem", listOf("Nenhum", "CRT", "LCD")[filter],
-            Modifier.focusRequester(first)
-        ) { filter = (filter + 1) % 3; Settings.filter = filter }
-
-        SettingRow("Nitidez dos pixels", listOf("Suave", "Nítido", "Escala inteira")[sharp]) {
-            sharp = (sharp + 1) % 3; Settings.sharpness = sharp
+    Box(Modifier.fillMaxSize()) {
+        val panel = if (inGame) {
+            Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .fillMaxWidth(0.62f)
+                .background(Color(0xF00A0A0A))
+        } else {
+            Modifier.fillMaxSize().background(GsBlack)
         }
 
-        SettingRow("Proporção da imagem", listOf("Tela cheia", "Original do jogo", "4:3", "16:9")[aspect]) {
-            aspect = (aspect + 1) % 4; Settings.aspect = aspect
+        Column(
+            panel
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = if (inGame) 24.dp else 48.dp, vertical = if (inGame) 20.dp else 32.dp),
+            verticalArrangement = Arrangement.spacedBy(if (inGame) 8.dp else 12.dp)
+        ) {
+            Text("Configurações", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+
+            SettingRow(
+                "Filtro de imagem", listOf("Nenhum", "CRT", "LCD")[filter],
+                Modifier.focusRequester(first)
+            ) { filter = (filter + 1) % 3; Settings.filter = filter; onChanged() }
+
+            SettingRow("Nitidez dos pixels", listOf("Suave", "Nítido", "Escala inteira")[sharp]) {
+                sharp = (sharp + 1) % 3; Settings.sharpness = sharp; onChanged()
+            }
+
+            SettingRow("Proporção da imagem", listOf("Tela cheia", "Original do jogo", "4:3", "16:9")[aspect]) {
+                aspect = (aspect + 1) % 4; Settings.aspect = aspect; onChanged()
+            }
+
+            SettingRow("Linhas de varredura (scanlines)", listOf("Desligadas", "Leves", "Médias", "Fortes")[lines]) {
+                lines = (lines + 1) % 4; Settings.scanlines = lines; onChanged()
+            }
+
+            SettingRow("Sons do console", if (sound) "Ligados" else "Desligados") {
+                sound = !sound; Settings.soundOn = sound; onChanged()
+            }
+
+            SettingRow("Layout dos botões", if (nintendo) "Estilo Nintendo (A↔B, X↔Y)" else "Padrão do controle") {
+                nintendo = !nintendo; Settings.nintendoLayout = nintendo; onChanged()
+            }
+
+            SettingRow("Controles na tela (celular)", if (touch) "Ligados" else "Desligados") {
+                touch = !touch; Settings.touchControls = touch; onChanged()
+            }
+
+            if (!inGame) {
+                SettingRow(
+                    "Pasta dos jogos",
+                    if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)"
+                ) { onPickFolder() }
+
+                if (folderSet) {
+                    SettingRow("Voltar para a pasta do app", "", onClick = onClearFolder)
+                }
+            }
+
+            SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
+
+            Spacer(Modifier.height(8.dp))
+            Text("GameStation 0.10", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
-
-        SettingRow("Linhas de varredura (scanlines)", listOf("Desligadas", "Leves", "Médias", "Fortes")[lines]) {
-            lines = (lines + 1) % 4; Settings.scanlines = lines
-        }
-
-        SettingRow("Sons do console", if (sound) "Ligados" else "Desligados") {
-            sound = !sound; Settings.soundOn = sound
-        }
-
-        SettingRow("Layout dos botões", if (nintendo) "Estilo Nintendo (A↔B, X↔Y)" else "Padrão do controle") {
-            nintendo = !nintendo; Settings.nintendoLayout = nintendo
-        }
-
-        SettingRow("Controles na tela (celular)", if (touch) "Ligados" else "Desligados") {
-            touch = !touch; Settings.touchControls = touch
-        }
-
-        SettingRow("Pasta dos jogos", if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)") {
-            onPickFolder()
-        }
-
-        if (folderSet) {
-            SettingRow("Voltar para a pasta do app", "", onClick = onClearFolder)
-        }
-
-        SettingRow("Voltar ao catálogo", "", onClick = onBack)
-
-        Spacer(Modifier.height(8.dp))
-        Text("GameStation 0.9", color = Color(0xFF777777), fontSize = 12.sp)
-        Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
     }
 }
 

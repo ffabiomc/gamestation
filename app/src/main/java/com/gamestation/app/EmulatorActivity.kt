@@ -36,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.data.Settings
 import com.gamestation.app.ui.GameStationTheme
+import com.gamestation.app.ui.SettingsScreen
 import com.gamestation.app.ui.TouchControls
 import com.gamestation.app.ui.GsRed
 import com.swordfish.libretrodroid.GLRetroView
@@ -56,6 +57,8 @@ class EmulatorActivity : ComponentActivity() {
     private lateinit var retroView: GLRetroView
     private lateinit var gameName: String
     private var menuOpen by mutableStateOf(false)
+    private var inSettings by mutableStateOf(false)
+    private var settingsVersion by mutableStateOf(0)
     private var perfectScale = 0
     private var isGenesis = false
     private val held = mutableSetOf<Int>()
@@ -111,6 +114,7 @@ class EmulatorActivity : ComponentActivity() {
         root.addView(ComposeView(this).apply {
             setContent {
                 GameStationTheme {
+                    @Suppress("UNUSED_VARIABLE") val version = settingsVersion
                     ScanlineOverlay(Settings.scanlines, perfectScale)
                     if (Settings.touchControls && !menuOpen) {
                         TouchControls(
@@ -119,12 +123,23 @@ class EmulatorActivity : ComponentActivity() {
                             onMenu = { setMenu(true) }
                         )
                     }
-                    if (menuOpen) {
+                    if (menuOpen && !inSettings) {
                         PauseMenu(
                             onResume = { setMenu(false) },
                             onSave = { saveSlot() },
                             onLoad = { loadSlot() },
+                            onSettings = { inSettings = true },
                             onExit = { exitGame() }
+                        )
+                    }
+                    if (inSettings) {
+                        SettingsScreen(
+                            folderSet = false,
+                            onPickFolder = {},
+                            onClearFolder = {},
+                            onBack = { inSettings = false },
+                            inGame = true,
+                            onChanged = { applyLive() }
                         )
                     }
                 }
@@ -219,7 +234,9 @@ class EmulatorActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_BUTTON_MODE) {
-            if (event.action == KeyEvent.ACTION_UP) setMenu(!menuOpen)
+            if (event.action == KeyEvent.ACTION_UP) {
+                if (inSettings) inSettings = false else setMenu(!menuOpen)
+            }
             return true
         }
         if (menuOpen) {
@@ -248,6 +265,15 @@ class EmulatorActivity : ComponentActivity() {
     }
 
     // ---------- Menu de pausa e salvamentos ----------
+
+    /** Aplica na hora o que foi mudado em Configurações durante o jogo. */
+    private fun applyLive() {
+        computeLayout()
+        retroView.shader = pickShader()
+        retroView.layoutParams = gameLayoutParams()
+        if (fixedBuffer) retroView.holder.setFixedSize(bufW, bufH) else retroView.holder.setSizeFromLayout()
+        settingsVersion++
+    }
 
     /** Teclas enviadas pelos controles na tela (porta 0). */
     private fun touchKey(code: Int, pressed: Boolean) {
@@ -304,7 +330,13 @@ class EmulatorActivity : ComponentActivity() {
 }
 
 @Composable
-private fun PauseMenu(onResume: () -> Unit, onSave: () -> Unit, onLoad: () -> Unit, onExit: () -> Unit) {
+private fun PauseMenu(
+    onResume: () -> Unit,
+    onSave: () -> Unit,
+    onLoad: () -> Unit,
+    onSettings: () -> Unit,
+    onExit: () -> Unit
+) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { first.requestFocus() }
 
@@ -315,6 +347,7 @@ private fun PauseMenu(onResume: () -> Unit, onSave: () -> Unit, onLoad: () -> Un
             MenuButton("Continuar", onResume, Modifier.focusRequester(first))
             MenuButton("Salvar jogo", onSave)
             MenuButton("Carregar jogo", onLoad)
+            MenuButton("Configurações", onSettings)
             MenuButton("Sair para o catálogo", onExit)
         }
     }

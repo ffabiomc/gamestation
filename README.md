@@ -33,7 +33,8 @@ Por padrão: `Android/data/com.gamestation.app/files/games/`. Em Configurações
 - Ícone adaptativo e novo banner para a tela inicial da Android TV
 - Configurações: filtro de imagem (CRT/LCD), nitidez (suave, nítido, escala inteira), proporção (tela cheia, original, 4:3, 16:9), scanlines ajustáveis, sons, layout dos botões (estilo Nintendo) e escolha da pasta dos jogos
 - Controles na tela (joystick e botões) para jogar no celular: opção em Configurações, desligada por padrão
-- Menu de pausa (botão Voltar, Menu ou Home do controle): continuar, salvar, carregar, sair
+- Menu de pausa (botão Voltar, Menu ou Home do controle): continuar, salvar, carregar, configurações, sair
+- Configurações dentro do jogo: mudanças aplicadas na hora e volta à pausa de onde parou
 - Salvamento automático ao sair e salvamento da bateria (SRAM)
 
 ## Próximos passos
