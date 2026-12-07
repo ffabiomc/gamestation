@@ -91,3 +91,9 @@ Em Desempenho · PSP e PS1, o perfil TV mais lenta reduz a carga de vídeo no pr
 O GitHub Actions gera um APK de distribuição quando estão cadastrados no repositório os secrets `GAMESTATION_KEYSTORE_BASE64`, `GAMESTATION_STORE_PASSWORD`, `GAMESTATION_KEY_ALIAS` e `GAMESTATION_KEY_PASSWORD`. O primeiro recebe o keystore em base64. Mantenha a mesma chave nos lançamentos futuros e guarde uma cópia segura fora do repositório. O APK assinado aparece no artefato GameStation-release-apk. O APK de teste tem identidade de assinatura própria.
 
 Para resgatar partidas da versão de teste anterior que ainda está instalada, conecte um computador com ADB e use `python3 scripts/exportar_saves_adb.py`. O script usa run-as no APK antigo e cria um ZIP compatível com Restaurar partidas. Faça a exportação antes de substituir a instalação.
+
+## Pacote de SNES offline (GameStation 1.3.0)
+
+O catálogo é instalado na primeira abertura. O APK baixa e valida o ZIP do GitHub, mostra o progresso de download e extração, e abre a coleção assim que a instalação termina. Jogos, capas e descrições ficam locais. É possível usar **Importar ZIP** na mesma tela se você já tiver o arquivo no aparelho. Jogos pessoais de outros consoles continuam em **Meus jogos**.
+
+O arquivo **GameStation-Catalogo-SNES-1.0.0.zip** pertence à release com a tag **catalogo-snes-1.0.0**. Anexe o ZIP original como asset da release pública. A versão 1.3.0 valida o tamanho e o SHA-256 desse pacote. Use uma nova versão do pacote e atualize os dados de verificação no app ao trocar o conteúdo. Os saves existentes são reconhecidos pelos identificadores usados antes da migração.

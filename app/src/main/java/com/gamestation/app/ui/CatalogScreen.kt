@@ -164,8 +164,8 @@ fun CatalogScreen(
             else -> listOf(
                 "Continuar jogando" to recent.mapNotNull { path -> games.firstOrNull { it.romPath == path } },
                 "Favoritos" to games.filter { it.romPath in favorites },
-                "Baixados" to games.filter { it.downloadUrl != null && isDownloaded(it) },
-                "Meus jogos" to games.filter { it.downloadUrl == null },
+                "SNES offline" to games.filter { it.catalogSaveName != null },
+                "Meus jogos" to games.filter { it.catalogSaveName == null },
                 "PSP" to games.filter { it.console == GameConsole.PSP },
                 "PlayStation" to games.filter { it.console == GameConsole.PS1 }
             ) + genres.toList() + ("Todos os jogos" to games)

@@ -35,17 +35,12 @@ fun SettingsScreen(
     onBack: () -> Unit,
     inGame: Boolean = false,
     onChanged: () -> Unit = {},
-    offlineStatus: String = "",
-    offlineDownloading: Boolean = false,
-    onOfflineCatalog: (() -> Unit)? = null,
     onControls: (() -> Unit)? = null,
     onManageStorage: (() -> Unit)? = null,
     onExportSaves: (() -> Unit)? = null,
     onRestoreSaves: (() -> Unit)? = null,
-    catalogUpdateStatus: String = "",
-    onCheckCatalog: (() -> Unit)? = null,
-    newGameCount: Int = 0,
-    onDownloadNew: (() -> Unit)? = null,
+    onInstallCatalog: (() -> Unit)? = null,
+    catalogInstalled: Boolean = false,
     ps1Bios: String? = null,
     onChoosePs1Bios: (() -> Unit)? = null,
     onUseEmulatedBios: (() -> Unit)? = null
@@ -129,19 +124,10 @@ fun SettingsScreen(
                         SettingRow("Usar BIOS emulada", "", onClick = onUseEmulatedBios)
                     }
                 }
-                if (onOfflineCatalog != null) {
-                    SettingRow(
-                        if (offlineDownloading) "Cancelar download do catálogo" else "Baixar todo o catálogo",
-                        offlineStatus,
-                        onClick = onOfflineCatalog
-                    )
+                if (onInstallCatalog != null) {
+                    SettingRow("Instalar catálogo SNES", "Pacote completo do GitHub", onClick = onInstallCatalog)
                 }
-                if (onCheckCatalog != null) {
-                    SettingRow("Verificar atualizações do catálogo", catalogUpdateStatus, onClick = onCheckCatalog)
-                }
-                if (newGameCount > 0 && onDownloadNew != null) {
-                    SettingRow("Baixar novos jogos", "$newGameCount títulos do site", onClick = onDownloadNew)
-                }
+                if (catalogInstalled) Text("Catálogo SNES instalado", color = GsGrayText)
                 SettingRow(
                     "Pasta dos jogos",
                     if (folderSet) "Pasta escolhida (tocar para trocar)" else "Pasta do app (tocar para escolher)"
@@ -155,7 +141,7 @@ fun SettingsScreen(
             SettingRow(if (inGame) "Voltar para a pausa" else "Voltar ao catálogo", "", onClick = onBack)
 
             Spacer(Modifier.height(8.dp))
-            Text("GameStation 1.2.1", color = Color(0xFF777777), fontSize = 12.sp)
+            Text("GameStation 1.3.0", color = Color(0xFF777777), fontSize = 12.sp)
             Text("Descrições: Wikipédia (CC BY-SA)", color = Color(0xFF777777), fontSize = 12.sp)
         }
     }

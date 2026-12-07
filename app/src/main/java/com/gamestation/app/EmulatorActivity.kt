@@ -62,6 +62,7 @@ class EmulatorActivity : ComponentActivity() {
         const val EXTRA_CORE = "core"
         const val EXTRA_SYSTEM = "system"
         const val EXTRA_RESTART = "restart"
+        const val EXTRA_SAVE_NAME = "catalog-save-name"
     }
 
     private lateinit var retroView: GLRetroView
@@ -93,7 +94,8 @@ class EmulatorActivity : ComponentActivity() {
         val romPath = intent.getStringExtra(EXTRA_ROM)
         val coreLib = intent.getStringExtra(EXTRA_CORE)
         if (romPath == null || coreLib == null) { finish(); return }
-        gameName = File(romPath).nameWithoutExtension
+        gameName = intent.getStringExtra(EXTRA_SAVE_NAME)?.takeIf { it.matches(Regex("[a-f0-9]{64}")) }
+            ?: File(romPath).nameWithoutExtension
         Settings.init(this)
         isGenesis = coreLib.contains("genesis")
         isPsp = coreLib.contains("ppsspp")

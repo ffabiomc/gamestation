@@ -39,7 +39,7 @@ fun GameDetailsScreen(
     onPlay: () -> Unit,
     onRestart: () -> Unit,
     onFavorite: () -> Unit,
-    onRemove: () -> Unit,
+    onRemove: (() -> Unit)?,
     onBack: () -> Unit
 ) {
     val playable = game.downloadUrl == null || downloaded
@@ -116,7 +116,7 @@ private fun DetailInformation(game: Game, downloaded: Boolean) {
 private fun DetailActions(
     primary: String, primaryFocus: FocusRequester, favorite: Boolean, busy: Boolean, status: String,
     canRestart: Boolean, downloaded: Boolean, onPrimary: () -> Unit, onRestart: () -> Unit,
-    onFavorite: () -> Unit, onRemove: () -> Unit, onBack: () -> Unit
+    onFavorite: () -> Unit, onRemove: (() -> Unit)?, onBack: () -> Unit
 ) {
     if (status.isNotBlank()) Text(status, color = Color.White)
     DetailButton(primary, Modifier.focusRequester(primaryFocus), !busy, true, onPrimary)
@@ -125,7 +125,7 @@ private fun DetailActions(
         DetailButton("Voltar", enabled = !busy, onClick = onBack)
     }
     DetailButton(if (favorite) "Desfavoritar" else "Favoritar", enabled = !busy, onClick = onFavorite)
-    if (downloaded) DetailButton("Remover download", enabled = !busy, onClick = onRemove)
+    if (downloaded && onRemove != null) DetailButton("Remover download", enabled = !busy, onClick = onRemove)
 }
 
 @Composable
