@@ -21,6 +21,7 @@ fun CatalogInstallationScreen(
     progress: OfflineCatalog.Progress?,
     error: String,
     running: Boolean,
+    requiredSpace: String,
     onRetry: () -> Unit,
     onImport: () -> Unit,
     onBack: () -> Unit
@@ -32,6 +33,7 @@ fun CatalogInstallationScreen(
         Column(Modifier.widthIn(max = 620.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GameStationWordmark(32.sp)
             Text("Instalando catálogo de SNES", color = Color.White, fontSize = 23.sp)
+            if (requiredSpace.isNotBlank()) Text("Espaço livre necessário no início: $requiredSpace", color = GsGrayText)
             if (running) {
                 val fraction = progress?.fraction?.coerceIn(0f, 1f) ?: 0f
                 LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), color = BrandCyan)

@@ -40,6 +40,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.gamestation.app.audio.SoundFx
@@ -78,6 +79,8 @@ class MainActivity : ComponentActivity() {
     private var installerOpen by mutableStateOf(false)
     private var installerProgress by mutableStateOf<OfflineCatalog.Progress?>(null)
     private var installerError by mutableStateOf("")
+    private var saveRevision by mutableIntStateOf(0)
+    private var installerSpace by mutableStateOf("")
     private var installerJob: Job? = null
     private var packageInstalled by mutableStateOf(false)
     private var restartGame by mutableStateOf<Game?>(null)
@@ -96,6 +99,7 @@ class MainActivity : ComponentActivity() {
     private var folderSet by mutableStateOf(false)
 
     private val emulator = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        saveRevision++
         focusReturn++
     }
 
@@ -126,6 +130,7 @@ class MainActivity : ComponentActivity() {
                         backup.export(output)
                     }
                 }
+                if (restore) saveRevision++
                 Toast.makeText(this@MainActivity,
                     if (restore) "$count arquivos restaurados" else "$count arquivos exportados",
                     Toast.LENGTH_LONG).show()
@@ -232,6 +237,7 @@ class MainActivity : ComponentActivity() {
                         progress = installerProgress,
                         error = installerError,
                         running = busy,
+                        requiredSpace = installerSpace,
                         onRetry = { installCatalog() },
                         onImport = ::chooseLocalCatalog,
                         onBack = {
@@ -249,7 +255,7 @@ class MainActivity : ComponentActivity() {
                         GameDetailsScreen(
                             game = game,
                             downloaded = downloaded,
-                            hasSave = hasCheckpoint(game),
+                            hasSave = remember(game, saveRevision) { hasCheckpoint(game) },
                             favorite = game.romPath in favorites,
                             busy = busy,
                             status = if (busy) status else downloadError,
@@ -290,7 +296,10 @@ class MainActivity : ComponentActivity() {
                         loading = catalogLoading,
                         status = status,
                         favorites = favorites,
-                        recent = recent,
+                        recent = remember(recent, games, onlineGames, saveRevision) {
+                            val byPath = (games + onlineGames).associateBy { it.romPath }
+                            recent.filter { path -> byPath[path]?.let(::hasCheckpoint) == true }
+                        },
                         focusReturn = focusReturn,
                         isDownloaded = { it.catalogSaveName != null },
                         onAdd = { if (!busy) { importPlatform = null; showImport = true } },
@@ -495,6 +504,7 @@ class MainActivity : ComponentActivity() {
         busy = true
         installerOpen = true
         installerError = ""
+        installerSpace = ""
         installerProgress = OfflineCatalog.Progress("Preparando catálogo", 0f)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         installerJob = lifecycleScope.launch {
@@ -503,6 +513,8 @@ class MainActivity : ComponentActivity() {
                     val open = uri?.let { source ->
                         { contentResolver.openInputStream(source) ?: error("Não foi possível abrir o ZIP.") }
                     }
+                    val required = android.text.format.Formatter.formatFileSize(this@MainActivity, offline.requiredSpace(uri != null))
+                    runOnUiThread { installerSpace = required }
                     var lastProgress = -1
                     var lastPhase = ""
                     offline.install(open, active = { ensureActive() }) { step ->

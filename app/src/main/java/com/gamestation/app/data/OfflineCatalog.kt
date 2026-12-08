@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.URL
@@ -16,6 +17,8 @@ import javax.net.ssl.HttpsURLConnection
 class OfflineCatalog(private val context: Context) {
     private val target = File(context.filesDir, "snes-catalog-1.0.0")
     private val archive = File(context.filesDir, "snes-catalog-1.0.0.zip")
+    private val downloadPart = File(context.filesDir, "${archive.name}.part")
+    private val importPart = File(context.filesDir, "${archive.name}.import")
     private val manifest = "catalogo.json"
 
     data class Progress(val phase: String, val fraction: Float)
@@ -26,29 +29,54 @@ class OfflineCatalog(private val context: Context) {
         Library(true, games)
     } else Library(false, previousDownloads())
 
-    fun install(input: (() -> InputStream)? = null, active: () -> Unit, progress: (Progress) -> Unit): Library {
+    fun requiredSpace(importing: Boolean = false): Long {
+        val archiveBytes = if (archive.isFile && archive.length() == ARCHIVE_BYTES) ARCHIVE_BYTES
+            else if (importing) 0L else downloadPart.length().takeIf { it in 1..ARCHIVE_BYTES } ?: 0L
+        return EXTRACTED_BYTES + ARCHIVE_BYTES - archiveBytes + SPACE_MARGIN
+    }
+
+    fun install(input: (() -> InputStream)? = null, active: () -> Unit, progress: (Progress) -> Unit): Library =
+        synchronized(installLock) { installLocked(input, active, progress) }
+
+    private fun installLocked(input: (() -> InputStream)?, active: () -> Unit, progress: (Progress) -> Unit): Library {
+        active()
         if (target.isDirectory) return load()
         val root = context.filesDir
+        root.listFiles()?.filter { it.isDirectory && it.name.startsWith(".snes-install-") }
+            ?.forEach { it.deleteRecursively() }
+        importPart.delete()
+        if (downloadPart.length() > ARCHIVE_BYTES) downloadPart.delete()
         val haveArchive = archive.isFile && archive.length() == ARCHIVE_BYTES
-        val needed = EXTRACTED_BYTES + if (haveArchive) 0L else ARCHIVE_BYTES
-        if (root.usableSpace < needed + 16L * 1024 * 1024) {
-            throw IOException("Libere pelo menos 1,1 GB no aparelho para instalar o catálogo.")
+        if (!haveArchive) archive.delete()
+        val needed = requiredSpace(input != null)
+        if (root.usableSpace < needed) {
+            val formatted = android.text.format.Formatter.formatFileSize(context, needed)
+            throw IOException("São necessários $formatted livres para instalar o catálogo.")
         }
-        val part = File(root, "${archive.name}.part")
         if (!haveArchive) {
+            val part = if (input != null) importPart else downloadPart
             try {
-                val source = input?.invoke()
-                if (source != null) writeArchive(source, part, "Copiando pacote", active, progress)
-                else openDownload { remote -> writeArchive(remote, part, "Baixando catálogo", active, progress) }
+                if (input != null) writeArchive(input(), part, 0L, "Copiando pacote", active, progress)
+                else if (part.length() != ARCHIVE_BYTES) {
+                    val offset = part.length()
+                    openDownload(offset) { remote, start ->
+                        writeArchive(remote, part, start, if (start > 0) "Retomando download" else "Baixando catálogo", active, progress)
+                    }
+                }
+                active()
                 Files.move(part.toPath(), archive.toPath(), StandardCopyOption.REPLACE_EXISTING)
             } finally {
-                part.delete()
+                if (input != null) part.delete()
             }
         }
         val stage = Files.createTempDirectory(root.toPath(), ".snes-install-").toFile()
         try {
             progress(Progress("Verificando pacote", 0f))
-            val checksum = archive.inputStream().use { sha256(it, active) }
+            val checksum = archive.inputStream().use { source ->
+                sha256(source, active) { total ->
+                    progress(Progress("Verificando pacote", total.toFloat() / ARCHIVE_BYTES))
+                }
+            }
             if (checksum != ARCHIVE_SHA256) {
                 archive.delete()
                 throw IOException("O ZIP não corresponde ao pacote oficial do GameStation.")
@@ -59,6 +87,7 @@ class OfflineCatalog(private val context: Context) {
             active()
             Files.move(stage.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
             archive.delete()
+            downloadPart.delete()
             return load()
         } finally {
             stage.deleteRecursively()
@@ -66,15 +95,15 @@ class OfflineCatalog(private val context: Context) {
     }
 
     private fun writeArchive(
-        source: InputStream, part: File, phase: String, active: () -> Unit, progress: (Progress) -> Unit
+        source: InputStream, part: File, offset: Long, phase: String, active: () -> Unit, progress: (Progress) -> Unit
     ) {
         source.use { input ->
-            part.outputStream().buffered().use { output ->
-                val copied = copy(input, ARCHIVE_BYTES, active) { bytes, count, total ->
+            FileOutputStream(part, offset > 0).buffered().use { output ->
+                val copied = copy(input, ARCHIVE_BYTES - offset, active) { bytes, count, total ->
                     output.write(bytes, 0, count)
-                    progress(Progress(phase, total.toFloat() / ARCHIVE_BYTES))
+                    progress(Progress(phase, (offset + total).toFloat() / ARCHIVE_BYTES))
                 }
-                if (copied != ARCHIVE_BYTES) throw IOException("Download incompleto. Tente novamente.")
+                if (offset + copied != ARCHIVE_BYTES) throw IOException("Download incompleto. Tente novamente.")
             }
         }
     }
@@ -167,7 +196,7 @@ class OfflineCatalog(private val context: Context) {
         return File(root, path)
     }
 
-    private fun openDownload(read: (InputStream) -> Unit) {
+    private fun openDownload(offset: Long, read: (InputStream, Long) -> Unit) {
         var address = URL(DOWNLOAD_URL)
         repeat(6) {
             if (address.protocol != "https" || address.host !in HOSTS) throw IOException("Endereço do pacote inválido.")
@@ -175,11 +204,26 @@ class OfflineCatalog(private val context: Context) {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 12_000
             connection.readTimeout = 30_000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (offset > 0L) connection.setRequestProperty("Range", "bytes=$offset-")
             try {
                 when (connection.responseCode) {
                     200 -> {
-                        connection.inputStream.use(read)
+                        connection.inputStream.use { read(it, 0L) }
                         return
+                    }
+                    206 -> {
+                        val expected = "bytes $offset-${ARCHIVE_BYTES - 1}/$ARCHIVE_BYTES"
+                        if (offset <= 0L || connection.getHeaderField("Content-Range") != expected) {
+                            downloadPart.delete()
+                            throw IOException("O servidor retornou um trecho inválido. Tente novamente.")
+                        }
+                        connection.inputStream.use { read(it, offset) }
+                        return
+                    }
+                    416 -> {
+                        downloadPart.delete()
+                        throw IOException("O trecho salvo expirou. Tente novamente para reiniciar o download.")
                     }
                     301, 302, 303, 307, 308 -> {
                         val redirect = connection.getHeaderField("Location") ?: throw IOException("Link inválido.")
@@ -209,13 +253,16 @@ class OfflineCatalog(private val context: Context) {
         return total
     }
 
-    private fun sha256(input: InputStream, active: () -> Unit): String {
+    private fun sha256(input: InputStream, active: () -> Unit, onBytes: (Long) -> Unit = {}): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        copy(input, Long.MAX_VALUE, active) { buffer, count, _ -> digest.update(buffer, 0, count) }
+        copy(input, Long.MAX_VALUE, active) { buffer, count, total ->
+            digest.update(buffer, 0, count)
+            onBytes(total)
+        }
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun hash(text: String): String = text.byteInputStream().use { sha256(it) {} }
+    private fun hash(text: String): String = text.byteInputStream().use { sha256(it, active = {}) }
 
     // This legacy address is used solely as a save/favorites ID. It is never accessed.
     private fun legacyKey(relative: String) =
@@ -223,6 +270,8 @@ class OfflineCatalog(private val context: Context) {
 
     companion object {
         const val DOWNLOAD_URL = "https://github.com/ffabiomc/gamestation/releases/download/catalogo-snes-1.0.0/GameStation-Catalogo-SNES-1.0.0.zip"
+        private val installLock = Any()
+        private const val SPACE_MARGIN = 16L * 1024 * 1024
         private const val ARCHIVE_BYTES = 383842695L
         private const val EXTRACTED_BYTES = 660896445L
         private const val ARCHIVE_SHA256 = "43ae426d0312dd0cd7899a2d691428c6b37d79e13e9061f51fbbc880221890f4"

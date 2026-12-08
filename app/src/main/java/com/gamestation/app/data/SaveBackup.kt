@@ -19,9 +19,9 @@ class SaveBackup(private val root: File, private val stagingRoot: File) {
             for (folder in folders) {
                 val directory = File(root, folder)
                 if (!directory.isDirectory) continue
-                for (file in directory.walkTopDown().filter { it.isFile }) {
+                for (file in directory.walkTopDown().filter { it.isFile && !(it.name.startsWith(".save-") && it.name.endsWith(".part")) }) {
                     val path = file.relativeTo(root).invariantSeparatorsPath
-                    zip.putNextEntry(ZipEntry(path))
+                    zip.putNextEntry(ZipEntry(path).apply { time = file.lastModified() })
                     file.inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                     count++
@@ -59,6 +59,7 @@ class SaveBackup(private val root: File, private val stagingRoot: File) {
                             output.write(buffer, 0, length)
                         }
                     }
+                    if (entry.time > 0) target.setLastModified(entry.time)
                     staged[filename] = target
                 }
             }
@@ -68,7 +69,7 @@ class SaveBackup(private val root: File, private val stagingRoot: File) {
                 check(requireNotNull(destination.parentFile).let { it.isDirectory || it.mkdirs() })
                 require(!destination.isDirectory) { "Conflito no destino do backup" }
                 val previous = destination.takeIf { it.isFile }?.let {
-                    File(staging, "previous/$path").also { copy -> it.copyTo(copy) }
+                    File(staging, "previous/$path").also { copy -> it.copyTo(copy); copy.setLastModified(it.lastModified()) }
                 }
                 journal[destination] = previous
                 replace(source, destination)
@@ -90,6 +91,7 @@ class SaveBackup(private val root: File, private val stagingRoot: File) {
         val temporary = File.createTempFile("restore-", ".part", destination.parentFile)
         try {
             source.copyTo(temporary, overwrite = true)
+            temporary.setLastModified(source.lastModified())
             Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
             temporary.delete()

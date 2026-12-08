@@ -78,7 +78,7 @@ fun CatalogScreen(
     var restoredFocus by remember { mutableIntStateOf(-1) }
     var focusedRow by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedGenre by rememberSaveable { mutableStateOf<String?>(null) }
-    var searching by remember { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     val menuFocus = remember { FocusRequester() }
     val searchFocus = remember { FocusRequester() }
@@ -90,8 +90,10 @@ fun CatalogScreen(
     val focused = filtered.firstOrNull { it.romPath == focusedPath } ?: filtered.firstOrNull()
     LaunchedEffect(searching) {
         if (searching) {
-            searchFocus.requestFocus()
-            keyboard?.show()
+            if (focusedRow != "Resultados") {
+                searchFocus.requestFocus()
+                keyboard?.show()
+            }
         } else {
             if (focusedPath == null) menuFocus.requestFocus()
         }
@@ -117,6 +119,7 @@ fun CatalogScreen(
                 Text(status, color = GsGrayText, fontSize = 12.sp, modifier = Modifier.padding(end = 16.dp))
             }
             HeaderIcon("Buscar", Modifier.focusRequester(menuFocus), onClick = {
+                if (!searching) focusedRow = null
                 searching = !searching
                 if (!searching) query = ""
             }) {
@@ -190,6 +193,20 @@ fun CatalogScreen(
                 }
             }
         }
+        LaunchedEffect(focusReturn, sections) {
+            if (focusReturn != restoredFocus) {
+                val index = sections.indexOfFirst { (label, games) ->
+                    label == focusedRow && games.any { it.romPath == focusedPath }
+                }
+                if (index >= 0) {
+                    val heroRows = if (!searching && selectedGenre == null) 1 else 0
+                    val rowKey = sections[index].first
+                    if (rowState.layoutInfo.visibleItemsInfo.none { it.key == rowKey }) {
+                        rowState.scrollToItem(index + heroRows)
+                    }
+                }
+            }
+        }
         LazyColumn(Modifier.weight(1f), state = rowState, contentPadding = PaddingValues(bottom = 24.dp)) {
             if (!searching && selectedGenre == null) {
                 item(key = "destaque") {
@@ -215,11 +232,22 @@ fun CatalogScreen(
                         LaunchedEffect(category) { categoryFocus.requestFocus() }
                     }
                 }
+                val displayed = if (preview) list.take(12) else list
+                val gameRow = androidx.compose.foundation.lazy.rememberLazyListState()
+                LaunchedEffect(focusReturn, displayed) {
+                    if (focusReturn != restoredFocus && focusedRow == label) {
+                        val index = displayed.indexOfFirst { it.romPath == focusedPath }
+                        if (index >= 0 && gameRow.layoutInfo.visibleItemsInfo.none { it.key == focusedPath }) {
+                            gameRow.scrollToItem(index)
+                        }
+                    }
+                }
                 LazyRow(
+                    state = gameRow,
                     contentPadding = PaddingValues(horizontal = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    items(if (preview) list.take(12) else list, key = { it.romPath }) { game ->
+                    items(displayed, key = { it.romPath }) { game ->
                         val cardFocus = remember { FocusRequester() }
                         LaunchedEffect(focusReturn) {
                             if (focusReturn != restoredFocus && focusedRow == label && focusedPath == game.romPath) {

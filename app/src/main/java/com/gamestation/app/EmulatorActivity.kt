@@ -378,7 +378,11 @@ class EmulatorActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!::retroView.isInitialized) return super.dispatchKeyEvent(event)
         val mapped = controllerProfiles.mapping(event.device, gameConsole, event.keyCode)
-        if (mapped == ControllerProfiles.PAUSE) {
+        val menuNavigation = menuOpen && navigationKey(event).keyCode in setOf(
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_DPAD_UP,
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT
+        )
+        if (mapped == ControllerProfiles.PAUSE && !menuNavigation) {
             if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
                 if (inSettings) inSettings = false else setMenu(!menuOpen)
             }
@@ -490,24 +494,28 @@ class EmulatorActivity : ComponentActivity() {
     }
 
     private fun saveSlot() {
-        runCatching { slotState.writeBytes(retroView.serializeState()) }
+        runCatching { saveFiles.write(slotState, retroView.serializeState()) }
             .onSuccess { toast("Jogo salvo") }
             .onFailure { toast("Não foi possível salvar") }
         setMenu(false)
     }
 
     private fun loadSlot() {
-        if (!slotState.exists()) { toast("Nenhum jogo salvo ainda"); return }
-        runCatching { retroView.unserializeState(slotState.readBytes()) }
-            .onSuccess { toast("Jogo carregado") }
-            .onFailure { toast("Não foi possível carregar") }
-        setMenu(false)
+        val restored = saveFiles.checkpoints.any { checkpoint ->
+            runCatching { retroView.unserializeState(checkpoint.readBytes()) }.getOrDefault(false)
+        }
+        if (restored) {
+            toast("Jogo carregado")
+            setMenu(false)
+        } else {
+            toast("Nenhum salvamento pôde ser carregado")
+        }
     }
 
     private fun persist() {
         if (!::retroView.isInitialized) return
-        runCatching { autoState.writeBytes(retroView.serializeState()) }
-        runCatching { sramFile.writeBytes(retroView.serializeSRAM()) }
+        runCatching { saveFiles.write(autoState, retroView.serializeState()) }
+        runCatching { saveFiles.write(sramFile, retroView.serializeSRAM()) }
     }
 
     private fun exitGame() { persist(); finish() }
@@ -541,8 +549,8 @@ private fun PauseMenu(
             Text("Pausado", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
             MenuButton("Continuar", onResume, Modifier.focusRequester(first))
-            MenuButton("Salvar jogo", onSave)
-            MenuButton("Carregar jogo", onLoad)
+            MenuButton("Salvar agora", onSave)
+            MenuButton("Carregar último save", onLoad)
             MenuButton("Configurações", onSettings)
             MenuButton("Sair para o catálogo", onExit)
         }

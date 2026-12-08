@@ -98,7 +98,9 @@ class ControllerSetupState(private val profiles: ControllerProfiles) {
         if (ControllerProfiles.isController(device)) {
             this.device = device
             val state = if (event.action == KeyEvent.ACTION_UP) "solto" else "pressionado"
-            lastInput = "${ControllerProfiles.buttonName(event.keyCode)} · $state"
+            val action = if (testing && profiles.mapping(device, console, event.keyCode) == ControllerProfiles.PAUSE)
+                " · Abre o menu de pausa" else ""
+            lastInput = "${ControllerProfiles.buttonName(event.keyCode)} · $state$action"
         }
         if (testing) {
             if (event.keyCode == KeyEvent.KEYCODE_BACK) return false
